@@ -1,0 +1,279 @@
+<Ui xmlns="http://www.blizzard.com/wow/ui/">
+
+    <!--
+        Çerçeve şablonları (hepsi QuestScope önekli). Yapı burada, davranış ve tema UI/Components.lua içindedir
+        (QuestScopeUI.* işlevleri). Blizzard şablonlarına (UIPanelCloseButton, UIPanelScrollFrameTemplate)
+        bağımlılık XML'de değil Lua'dadır: yoksa aşağıdaki yedek şablonlar kullanılır.
+    -->
+
+    <!-- Kapatma düğmesi (UIPanelCloseButton yoksa yedek) -->
+    <Button name="QuestScopeCloseButtonTemplate" virtual="true">
+        <Size x="22" y="22"/>
+        <Scripts>
+            <OnLoad>QuestScopeUI.CloseButton_OnLoad(self)</OnLoad>
+            <OnClick>QuestScopeUI.CloseButton_OnClick(self)</OnClick>
+        </Scripts>
+    </Button>
+
+    <!-- Dişli (ayarlar) düğmesi -->
+    <Button name="QuestScopeGearButtonTemplate" virtual="true">
+        <Size x="20" y="20"/>
+        <Scripts>
+            <OnLoad>QuestScopeUI.GearButton_OnLoad(self)</OnLoad>
+            <OnClick>QuestScopeUI.GearButton_OnClick(self)</OnClick>
+            <OnEnter>QuestScopeUI.GearButton_OnEnter(self)</OnEnter>
+            <OnLeave>QuestScopeUI.GearButton_OnLeave(self)</OnLeave>
+        </Scripts>
+    </Button>
+
+    <!-- Başlık çubuğu: koyu zemin + UI-QuestTitleHighlight şeridi + başlık metni -->
+    <Frame name="QuestScopeTitleBarTemplate" virtual="true" enableMouse="true">
+        <Size x="200" y="26"/>
+        <Layers>
+            <Layer level="BACKGROUND">
+                <Texture parentKey="Bg" file="Interface\Buttons\WHITE8X8">
+                    <Anchors>
+                        <Anchor point="TOPLEFT"/>
+                        <Anchor point="BOTTOMRIGHT"/>
+                    </Anchors>
+                </Texture>
+            </Layer>
+            <Layer level="BACKGROUND" textureSubLevel="1">
+                <Texture parentKey="Strip" file="Interface\QuestFrame\UI-QuestTitleHighlight" alphaMode="ADD">
+                    <Anchors>
+                        <Anchor point="TOPLEFT" x="0" y="2"/>
+                        <Anchor point="BOTTOMRIGHT" x="0" y="-2"/>
+                    </Anchors>
+                </Texture>
+            </Layer>
+            <Layer level="ARTWORK">
+                <FontString parentKey="Title" inherits="GameFontNormal" justifyH="LEFT">
+                    <Anchors>
+                        <Anchor point="LEFT" x="10" y="0"/>
+                    </Anchors>
+                </FontString>
+            </Layer>
+        </Layers>
+        <Frames>
+            <Button parentKey="CloseButton" inherits="QuestScopeCloseButtonTemplate">
+                <Anchors>
+                    <Anchor point="RIGHT" x="-3" y="0"/>
+                </Anchors>
+            </Button>
+        </Frames>
+        <Scripts>
+            <OnLoad>QuestScopeUI.TitleBar_OnLoad(self)</OnLoad>
+        </Scripts>
+    </Frame>
+
+    <!-- Pencere: kenarlık/arka plan (tema Lua'da uygulanır) + başlık çubuğu + gövde -->
+    <Frame name="QuestScopePanelTemplate" virtual="true" toplevel="true" frameStrata="DIALOG" enableMouse="true">
+        <Size x="400" y="300"/>
+        <Frames>
+            <Frame parentKey="TitleBar" inherits="QuestScopeTitleBarTemplate">
+                <Anchors>
+                    <Anchor point="TOPLEFT" x="10" y="-10"/>
+                    <Anchor point="TOPRIGHT" x="-10" y="-10"/>
+                </Anchors>
+            </Frame>
+            <Frame parentKey="Body">
+                <Anchors>
+                    <Anchor point="TOPLEFT" relativeKey="$parent.TitleBar" relativePoint="BOTTOMLEFT" x="6" y="-6"/>
+                    <Anchor point="BOTTOMRIGHT" x="-14" y="14"/>
+                </Anchors>
+            </Frame>
+        </Frames>
+        <Scripts>
+            <OnLoad>QuestScopeUI.Panel_OnLoad(self)</OnLoad>
+        </Scripts>
+    </Frame>
+
+    <!-- Animasyonlu ilerleme çubuğu -->
+    <StatusBar name="QuestScopeProgressBarTemplate" virtual="true" minValue="0" maxValue="1" defaultValue="0">
+        <Size x="200" y="14"/>
+        <BarTexture file="Interface\TargetingFrame\UI-StatusBar"/>
+        <Layers>
+            <Layer level="BACKGROUND">
+                <Texture parentKey="Background" file="Interface\Buttons\WHITE8X8">
+                    <Anchors>
+                        <Anchor point="TOPLEFT"/>
+                        <Anchor point="BOTTOMRIGHT"/>
+                    </Anchors>
+                </Texture>
+            </Layer>
+            <Layer level="OVERLAY">
+                <FontString parentKey="Text" inherits="GameFontHighlightSmall">
+                    <Anchors>
+                        <Anchor point="CENTER"/>
+                    </Anchors>
+                </FontString>
+            </Layer>
+        </Layers>
+        <Scripts>
+            <OnLoad>QuestScopeUI.ProgressBar_OnLoad(self)</OnLoad>
+        </Scripts>
+    </StatusBar>
+
+    <!-- Kaydırma çerçevesi (UIPanelScrollFrameTemplate yoksa yedek; özel kaydırma çubuğu) -->
+    <ScrollFrame name="QuestScopeScrollFrameTemplate" virtual="true" enableMouse="true" enableMouseWheel="true">
+        <Size x="300" y="200"/>
+        <Frames>
+            <Slider parentKey="ScrollBar" orientation="VERTICAL" valueStep="1" minValue="0" maxValue="0" defaultValue="0">
+                <Size x="10" y="100"/>
+                <Anchors>
+                    <Anchor point="TOPRIGHT" x="-2" y="-2"/>
+                    <Anchor point="BOTTOMRIGHT" x="-2" y="2"/>
+                </Anchors>
+                <Layers>
+                    <Layer level="BACKGROUND">
+                        <Texture parentKey="Track" file="Interface\Buttons\WHITE8X8">
+                            <Anchors>
+                                <Anchor point="TOPLEFT"/>
+                                <Anchor point="BOTTOMRIGHT"/>
+                            </Anchors>
+                        </Texture>
+                    </Layer>
+                </Layers>
+                <ThumbTexture file="Interface\Buttons\WHITE8X8">
+                    <Size x="8" y="32"/>
+                </ThumbTexture>
+                <Scripts>
+                    <OnValueChanged>QuestScopeUI.ScrollBar_OnValueChanged(self, value)</OnValueChanged>
+                </Scripts>
+            </Slider>
+        </Frames>
+        <ScrollChild>
+            <Frame parentKey="Content">
+                <Size x="280" y="10"/>
+            </Frame>
+        </ScrollChild>
+        <Scripts>
+            <OnLoad>QuestScopeUI.ScrollFrame_OnLoad(self)</OnLoad>
+            <OnSizeChanged>QuestScopeUI.ScrollFrame_OnSizeChanged(self)</OnSizeChanged>
+            <OnScrollRangeChanged>QuestScopeUI.ScrollFrame_OnScrollRangeChanged(self, xrange, yrange)</OnScrollRangeChanged>
+            <OnMouseWheel>QuestScopeUI.ScrollFrame_OnMouseWheel(self, delta)</OnMouseWheel>
+        </Scripts>
+    </ScrollFrame>
+
+    <!-- AÇIK/KAPALI anahtarı: iz + yuvarlak düğme + durum metni -->
+    <Button name="QuestScopeToggleTemplate" virtual="true">
+        <Size x="74" y="24"/>
+        <Layers>
+            <Layer level="BACKGROUND">
+                <Texture parentKey="Track" file="Interface\Buttons\WHITE8X8">
+                    <Anchors>
+                        <Anchor point="TOPLEFT" x="1" y="-1"/>
+                        <Anchor point="BOTTOMRIGHT" x="-1" y="1"/>
+                    </Anchors>
+                </Texture>
+            </Layer>
+            <Layer level="ARTWORK">
+                <Texture parentKey="Knob" file="Interface\Buttons\WHITE8X8">
+                    <Size x="16" y="16"/>
+                    <Anchors>
+                        <Anchor point="LEFT" x="4" y="0"/>
+                    </Anchors>
+                </Texture>
+                <FontString parentKey="Label" inherits="GameFontHighlightSmall">
+                    <Anchors>
+                        <Anchor point="CENTER"/>
+                    </Anchors>
+                </FontString>
+            </Layer>
+        </Layers>
+        <Scripts>
+            <OnLoad>QuestScopeUI.Toggle_OnLoad(self)</OnLoad>
+            <OnClick>QuestScopeUI.Toggle_OnClick(self)</OnClick>
+        </Scripts>
+    </Button>
+
+    <!-- Seçenek (radyo) düğmesi -->
+    <Button name="QuestScopeChoiceTemplate" virtual="true">
+        <Size x="200" y="24"/>
+        <Layers>
+            <Layer level="ARTWORK">
+                <Texture parentKey="Marker" file="Interface\Buttons\WHITE8X8">
+                    <Size x="10" y="10"/>
+                    <Anchors>
+                        <Anchor point="LEFT" x="8" y="0"/>
+                    </Anchors>
+                </Texture>
+                <FontString parentKey="Label" inherits="GameFontHighlightSmall" justifyH="LEFT">
+                    <Anchors>
+                        <Anchor point="LEFT" x="26" y="0"/>
+                        <Anchor point="RIGHT" x="-6" y="0"/>
+                    </Anchors>
+                </FontString>
+            </Layer>
+        </Layers>
+        <Scripts>
+            <OnLoad>QuestScopeUI.Choice_OnLoad(self)</OnLoad>
+            <OnClick>QuestScopeUI.Choice_OnClick(self)</OnClick>
+        </Scripts>
+    </Button>
+
+    <!-- Sekme düğmesi -->
+    <Button name="QuestScopeTabTemplate" virtual="true">
+        <Size x="120" y="26"/>
+        <Layers>
+            <Layer level="ARTWORK">
+                <FontString parentKey="Label" inherits="GameFontNormal">
+                    <Anchors>
+                        <Anchor point="CENTER"/>
+                    </Anchors>
+                </FontString>
+                <Texture parentKey="Underline" file="Interface\Buttons\WHITE8X8">
+                    <Size y="2"/>
+                    <Anchors>
+                        <Anchor point="BOTTOMLEFT" x="4" y="0"/>
+                        <Anchor point="BOTTOMRIGHT" x="-4" y="0"/>
+                    </Anchors>
+                </Texture>
+            </Layer>
+        </Layers>
+        <Scripts>
+            <OnLoad>QuestScopeUI.Tab_OnLoad(self)</OnLoad>
+        </Scripts>
+    </Button>
+
+    <!-- Kart -->
+    <Frame name="QuestScopeCardTemplate" virtual="true">
+        <Size x="300" y="90"/>
+        <Scripts>
+            <OnLoad>QuestScopeUI.Card_OnLoad(self)</OnLoad>
+        </Scripts>
+    </Frame>
+
+    <!-- Anahtarlı kart: solda başlık + gri öğretici açıklama, sağda durum renkli anahtar -->
+    <Frame name="QuestScopeToggleCardTemplate" inherits="QuestScopeCardTemplate" virtual="true">
+        <Size x="400" y="96"/>
+        <Layers>
+            <Layer level="ARTWORK">
+                <FontString parentKey="Title" inherits="GameFontNormal" justifyH="LEFT">
+                    <Anchors>
+                        <Anchor point="TOPLEFT" x="12" y="-10"/>
+                    </Anchors>
+                </FontString>
+                <FontString parentKey="Description" inherits="GameFontHighlightSmall" justifyH="LEFT" justifyV="TOP">
+                    <Anchors>
+                        <Anchor point="TOPLEFT" relativeKey="$parent.Title" relativePoint="BOTTOMLEFT" x="0" y="-5"/>
+                        <Anchor point="TOPRIGHT" x="-100" y="-32"/>
+                    </Anchors>
+                </FontString>
+                <FontString parentKey="Note" inherits="GameFontNormalSmall" justifyH="RIGHT">
+                    <Anchors>
+                        <Anchor point="TOPRIGHT" x="-12" y="-40"/>
+                    </Anchors>
+                </FontString>
+            </Layer>
+        </Layers>
+        <Frames>
+            <Button parentKey="Toggle" inherits="QuestScopeToggleTemplate">
+                <Anchors>
+                    <Anchor point="TOPRIGHT" x="-10" y="-8"/>
+                </Anchors>
+            </Button>
+        </Frames>
+    </Frame>
+
+</Ui>

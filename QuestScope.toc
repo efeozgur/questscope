@@ -1,0 +1,42 @@
+## Interface: 16001
+## Title: QuestScope
+## Notes: Modüler görev takipçisi, bölgesel seviyeleme planlayıcısı, dinamik harita katmanları ve görev zinciri tuvali.
+## Version: 0.1.0
+## OptionalDeps: QuestieDB, Syndicator, ShortestPathForever
+## SavedVariablesPerCharacter: QuestScopeDB
+
+# Yükleme sırası: Core -> Locales -> Database -> UI -> Modules
+# Locales, çekirdek kurulumundan hemen sonra yüklenir: UI ve modül dosyaları yüklenirken L[...] metinlerini
+# (ör. modül öğretici kartları, durum etiketleri) okur; çeviri tabloları o anda hazır olmalıdır.
+
+# Çekirdek altyapı
+Core\Init.lua
+Locales\enUS.lua
+Locales\trTR.lua
+Locales\ptBR.lua
+Core\EventManager.lua
+Core\CoroutineRunner.lua
+Core\Geo.lua
+
+# Veri katmanı
+Database\QuestieAdapter.lua
+Database\ChainDatabase.lua
+Database\QuestPoints.lua
+Database\ZoneIndex.lua
+
+# Ortak UI: şablon davranışları -> XML şablonları (QuestScope önekli) -> bunları kullanan pencereler
+UI\Components.lua
+UI\Frames.xml
+UI\Settings.lua
+UI\ControllerDriver.lua
+UI\Onboarding.lua
+UI\MainHub.lua
+
+# Modüller (hepsi UI\Frames.xml'den sonra yüklenir)
+Modules\Tracker.lua
+Modules\MapCanvas.lua
+Modules\WaypointArrow.lua
+Modules\PlannerChronicle.lua
+Modules\AtlasGraph.lua
+Modules\NpcFinder.lua
+Modules\DungeonCheck.lua
