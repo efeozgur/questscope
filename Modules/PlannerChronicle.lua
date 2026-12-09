@@ -724,6 +724,20 @@ local stepCards, bandHeads, excludedRows = {}, {}, {}
 local excludedOpen = false
 local EXCLUDED_HEIGHT = 170
 local TAB_HEIGHT = 24
+local embedded = false -- Hub'ın Rehber sayfasına gömülüyse true: parşömen renkleri kullanılır
+local INK, INK2 = { 0.227, 0.141, 0.063 }, { 0.431, 0.314, 0.204 }
+local PARCH_BACKDROP = {
+    bgFile = "Interface\\Buttons\\WHITE8X8", edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border", tile = false, edgeSize = 10,
+    insets = { left = 2, right = 2, top = 2, bottom = 2 },
+}
+
+local function parchmentBox(frame, selected, light)
+    UI.SetBackdrop(frame, {
+        backdrop = PARCH_BACKDROP,
+        bg = selected and { 0.86, 0.72, 0.46, 1 } or (light and { 0.96, 0.91, 0.78, 1 } or { 0.92, 0.84, 0.66, 1 }),
+        border = selected and { 0.62, 0.1, 0.1, 1 } or { 0.45, 0.3, 0.15, 1 },
+    })
+end
 
 local GOAL_TEXT = { accept = L["Al"], ["do"] = L["Yap"], turnin = L["Teslim et"] }
 local GOLD = { 1, 0.82, 0, 1 }
@@ -783,16 +797,16 @@ local function stepText(stepData, number, isCurrent, rpg, level)
     local lines = {}
     local done = stepDone(stepData)
     for position, goal in ipairs(stepData.goals) do
-        local mark = goalDone(goal) and "|cff55ff55[x]|r " or ""
+        local mark = goalDone(goal) and (embedded and "|cff2a7a2a[x]|r " or "|cff55ff55[x]|r ") or ""
         local kind = GOAL_TEXT[goal.kind] or goal.kind
         local title = goal.title
         if position == 1 then
-            local label = stepData.label and ("  |cff999999- " .. stepData.label .. "|r") or ""
+            local label = stepData.label and ((embedded and "  |cff6e5034- " or "  |cff999999- ") .. stepData.label .. "|r") or ""
             local head = format("%d. [%s] %s", number, kind, title)
-            if isCurrent then head = "|cffffd100" .. head .. "|r" elseif done then head = "|cff88aa88" .. head .. "|r" end
+            if isCurrent then head = (embedded and "|cff9a1c1c" or "|cffffd100") .. head .. "|r" elseif done then head = (embedded and "|cff3f6b3f" or "|cff88aa88") .. head .. "|r" end
             local levelNote = ""
             if not rpg and stepData.requiredLevel and stepData.requiredLevel > level then
-                levelNote = "  |cffff8040" .. format(L["Seviye %d gerekli"], stepData.requiredLevel) .. "|r"
+                levelNote = (embedded and "  |cff8a3a10" or "  |cffff8040") .. format(L["Seviye %d gerekli"], stepData.requiredLevel) .. "|r"
             end
             lines[#lines + 1] = mark .. head .. label .. levelNote
         else
@@ -833,8 +847,8 @@ local function renderExcluded(width)
         row:ClearAllPoints()
         row:SetPoint("TOPLEFT", excludedContent, "TOPLEFT", 4, -y)
         row:SetWidth(max(40, width - 8))
-        row:SetText((entry.name or tostring(entry.questID)) .. "  |cffff5050[" .. reasonTag(entry) .. "]|r")
-        row:SetTextColor(0.85, 0.85, 0.85)
+        row:SetText((entry.name or tostring(entry.questID)) .. (embedded and "  |cff9a1c1c[" or "  |cffff5050[") .. reasonTag(entry) .. "]|r")
+        if embedded then row:SetTextColor(INK[1], INK[2], INK[3]) else row:SetTextColor(0.85, 0.85, 0.85) end
         row:Show()
         y = y + row:GetStringHeight() + 4
     end
@@ -880,6 +894,7 @@ local function render()
     for bandIndex, band in ipairs(plan.bands) do
         if #band.steps > 0 then
             local head = getBandHead(bandIndex)
+            if embedded then head:SetTextColor(INK[1], INK[2], INK[3]) end
             head:ClearAllPoints()
             head:SetPoint("TOPLEFT", content, "TOPLEFT", 2, -y)
             head:SetText(rpg and format(L["Aralık %d/%d"], bandIndex, #plan.bands)
@@ -899,6 +914,10 @@ local function render()
                 card:SetSelected(isCurrent)
                 if isCurrent and card.SetBackdropBorderColor and not UI:GetStyle().minimalist then
                     card:SetBackdropBorderColor(GOLD[1], GOLD[2], GOLD[3], GOLD[4]) -- etkin adım: altın kenarlık
+                end
+                if embedded then
+                    parchmentBox(card, isCurrent, true)
+                    card.Label:SetTextColor(INK[1], INK[2], INK[3])
                 end
                 card:SetAlpha(stepDone(stepData) and 0.7 or 1)
                 local height = card.Label:GetStringHeight() + 14
@@ -942,23 +961,35 @@ local function makeButton(parent, label, width, onClick)
     button:SetSize(width, 22)
     button:SetLabel(label)
     button.OnSelect = onClick
+    if embedded then
+        parchmentBox(button, false)
+        button.Label:SetTextColor(INK[1], INK[2], INK[3])
+    end
     return button
 end
 
-local function buildWindow()
+local function buildWindow(host)
     local c = cfg()
-    frame = UI.CreateThemedWindow("QuestScopeChronicleFrame", "Chronicle", 460, 600,
-        { minWidth = 380, minHeight = 440, gear = true })
-    frame:SetFrameStrata("HIGH")
-    frame.OnMoved = savePosition
-    frame.OnResized = function() render() end
-    local pos = c.pos
-    if type(pos) == "table" and pos.point then
-        frame:SetPoint(pos.point, UIParent, pos.relPoint or pos.point, pos.x or 0, pos.y or 0)
+    if host then
+        -- Hub'ın Rehber sayfasına gömülü: ayrı pencere, sürükleme ve kapatma yok
+        embedded = true
+        frame = host
+        frame.GetBody = function(self) return self end
+        frame:SetScript("OnSizeChanged", function() render() end)
     else
-        frame:SetPoint("CENTER", UIParent, "CENTER", -300, 0)
+        frame = UI.CreateThemedWindow("QuestScopeChronicleFrame", "Chronicle", 460, 600,
+            { minWidth = 380, minHeight = 440, gear = true })
+        frame:SetFrameStrata("HIGH")
+        frame.OnMoved = savePosition
+        frame.OnResized = function() render() end
+        local pos = c.pos
+        if type(pos) == "table" and pos.point then
+            frame:SetPoint(pos.point, UIParent, pos.relPoint or pos.point, pos.x or 0, pos.y or 0)
+        else
+            frame:SetPoint("CENTER", UIParent, "CENTER", -300, 0)
+        end
+        table.insert(UISpecialFrames, "QuestScopeChronicleFrame")
     end
-    table.insert(UISpecialFrames, "QuestScopeChronicleFrame")
 
     local body = frame:GetBody()
 
@@ -1004,6 +1035,12 @@ local function buildWindow()
     footerNote:SetPoint("RIGHT", excludedTab, "RIGHT", -8, 0)
 
     summaryNote:SetHeight(14)
+    if embedded then
+        summaryZone:SetTextColor(INK[1], INK[2], INK[3])
+        summaryNote:SetTextColor(INK2[1], INK2[2], INK2[3])
+        footerNote:SetTextColor(INK2[1], INK2[2], INK2[3])
+        parchmentBox(excludedPanel, false, true)
+    end
     layoutBody()
 
     frame:SetScript("OnShow", function()
@@ -1012,7 +1049,15 @@ local function buildWindow()
         render()
     end)
     Chronicle.Window = frame
-    frame:Hide()
+    if not host then frame:Hide() end
+end
+
+-- Hub'ın "Rehber" sekmesi için gömülü sayfa
+function Chronicle:BuildPage(parent)
+    local host = CreateFrame("Frame", nil, parent)
+    host:SetAllPoints()
+    buildWindow(host)
+    return host
 end
 
 function Chronicle:OnUpdated()
@@ -1022,6 +1067,17 @@ end
 function Chronicle:Toggle()
     if not self.enabled then
         QS:Print(L["Chronicle modülü kapalı. Açmak için /qs enable chronicle"])
+        return
+    end
+    local hub = QS.Hub
+    if hub and hub.Open then
+        -- Chronicle artık Hub'ın Rehber sekmesinde: açıksa kapat, değilse oraya git
+        if hub:IsOpen() and hub:GetActiveTab() == "guide" then
+            hub:Close()
+        else
+            hub:Open("guide")
+        end
+        if not plan then self:Replan() end
         return
     end
     if not frame then buildWindow() end
@@ -1049,4 +1105,20 @@ QS.SlashCommands.chronicle = function(rest)
     else
         Chronicle:Toggle()
     end
+end
+
+-- Hub "Rehber" sekmesine yerleşir (parşömen zeminli)
+if QS.Hub and QS.Hub.RegisterPage then
+    QS.Hub:RegisterPage("guide", {
+        build = function(parent) return Chronicle:BuildPage(parent) end,
+        onShow = function()
+            if Chronicle.enabled and not plan then Chronicle:Replan() end
+        end,
+        parchment = true,
+        hideSearch = true,
+        infoTitle = L["Rehber & Adımlar"],
+        info = {
+            L["Bulunduğunuz bölgenin görevlerini seviye aralıklarına bölüp sıralı rota adımlarına çevirir. Bir adıma tıklayınca ok başlar; atlanan görevlerin nedeni pencerenin altında listelenir."],
+        },
+    })
 end

@@ -121,7 +121,11 @@ QS.DEFAULTS = {
             enabled = true,         -- oyun kolu desteği
             cursor = true,          -- pencere açıkken Blizzard GamePad imlecini aç
         },
-        npcFinder = { service = "any" },
+        npcFinder = {
+            service = "any",
+            favorites = {},         -- npcID -> true (NPC sayfası favorileri)
+            recent = {},            -- son bakılan npcID listesi (en yeni başta)
+        },
         dungeonCheck = {
             radius = 150,           -- giriş uyarısı mesafesi (yarda)
             cooldown = 600,         -- aynı zindan için uyarı aralığı (sn)
@@ -133,6 +137,10 @@ QS.DEFAULTS = {
         },
         atlas = {
             playerOnly = true,      -- ırk/sınıf/özel görev nedeniyle erişilemeyenleri gizle
+            hubZone = 0,            -- Hub Bölge Atlası: son seçilen bölge (uiMapID)
+            sections = {},          -- Hub Bölge Atlası: kapatılan sağ sütun bölümleri (anahtar -> false)
+            continents = {},        -- Hub Bölge Atlası: daraltılan kıtalar (uiMapID -> true)
+            rewardLog = {},         -- günlükte görülen görev ödülleri (questID -> { map, name, items })
         },
         waypoint = {
             shown = true,
@@ -360,6 +368,7 @@ local function PrintPerf()
         runner.BUDGET_MS, s.pending, s.completed, s.failed, s.cancelled)
     DEFAULT_CHAT_FRAME:AddMessage(format("  %s: %d, %s: %.3f ms, %s: %.3f ms, %s: %d",
         L["kare"], s.frames, L["ortalama"], average, L["azami"], s.maxFrameMs, L["bütçe aşımı"], s.overruns))
+    if s.lastFail then DEFAULT_CHAT_FRAME:AddMessage("  son hata: " .. s.lastFail) end
 end
 
 local function PrintDataLayer(action)

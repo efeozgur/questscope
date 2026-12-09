@@ -655,6 +655,18 @@ function Adapter:GetQuestZone(questID)
     return nil
 end
 
+-- Görevi başlatan varlıkların sayıları: NPC, nesne, eşya. Konum okumaz (hafif); okunamazsa nil.
+local STARTER_KEYS = { "startedBy" }
+
+function Adapter:GetQuestStarters(questID)
+    if self.state ~= "ready" then return nil end
+    local v = fetch(Quest, questID, STARTER_KEYS)
+    local startedBy = v and v[1]
+    if type(startedBy) ~= "table" then return 0, 0, 0 end
+    local function count(list) return type(list) == "table" and #list or 0 end
+    return count(startedBy[1]), count(startedBy[2]), count(startedBy[3])
+end
+
 local function maskNames(mask, entries, resolve)
     local names = {}
     if type(mask) ~= "number" or mask <= 0 then return names end

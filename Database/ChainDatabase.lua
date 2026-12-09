@@ -258,13 +258,16 @@ local function buildIndex()
     -- Aşama 5: bileşenleri zincirlere dönüştür.
     local groups = {}
     for id in pairs(nodes) do
-        local root = find(uf, id)
-        local group = groups[root]
-        if not group then
-            group = {}
-            groups[root] = group
+        -- Hiçbir bağlantısı olmayan düğüm birleşim kümesinde yoktur (uf[id] == nil): zincir olamaz, atlanır.
+        local root = uf[id] and find(uf, id)
+        if root then
+            local group = groups[root]
+            if not group then
+                group = {}
+                groups[root] = group
+            end
+            group[#group + 1] = id
         end
-        group[#group + 1] = id
         step()
     end
 
@@ -501,6 +504,7 @@ local function startEvaluation()
     if not state.indexed or not QS.loggedIn or state.evaluated or evalTask then return end
     evalTask = Runner:Enqueue(evaluateAll, {
         name = "ChainDB:Evaluate",
+        budget = 5,
         onDone = function()
             evalTask = nil
             Events:Send("QS_CHAINDB_UPDATED", "evaluated")
@@ -517,6 +521,7 @@ local function scheduleFlush()
     state.flushPending = true
     flushTask = Runner:Enqueue(flushDirty, {
         name = "ChainDB:Flush",
+        budget = 3,
         onDone = function()
             flushTask = nil
             Events:Send("QS_CHAINDB_UPDATED", "changed")
@@ -564,6 +569,7 @@ function ChainDB:Rebuild()
 
     buildTask = Runner:Enqueue(buildIndex, {
         name = "ChainDB:Build",
+        budget = 5,
         onDone = function(nodes, chains, chainOf, exclusiveOf, tracked, scanned, chainCount)
             local task = buildTask
             buildTask = nil
@@ -687,6 +693,12 @@ end
 
 function ChainDB:IsBusy()
     return buildTask ~= nil or evalTask ~= nil or flushTask ~= nil
+end
+
+-- Değerlendirilmiş tüm zincir özetlerini fn(summary) ile gezer. Özetler DAHİLİ tablolardır: DEĞİŞTİRMEYİN.
+function ChainDB:ForEachSummary(fn)
+    if not state.evaluated then return end
+    for _, summary in pairs(state.summaries) do fn(summary) end
 end
 
 function ChainDB:GetChainID(questID)

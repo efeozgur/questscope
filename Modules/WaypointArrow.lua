@@ -225,7 +225,7 @@ local function build()
     local c = cfg()
     frame = CreateFrame("Button", "QuestScopeArrowFrame", UIParent)
     frame:SetSize(210, 128)
-    frame:SetFrameStrata("MEDIUM")
+    frame:SetFrameStrata("DIALOG") -- Hub penceresi (HIGH) açıkken de ok üstte görünsün
     frame:SetClampedToScreen(true)
     frame:SetMovable(true)
     frame:RegisterForDrag("LeftButton")

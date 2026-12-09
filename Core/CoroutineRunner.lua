@@ -68,6 +68,7 @@ function Runner:Enqueue(func, opts, ...)
     local task = {
         co = coCreate(func),
         name = opts.name or "görev",
+        budget = tonumber(opts.budget), -- isteğe bağlı: bu görev için kare başına ms (varsayılan BUDGET_MS)
         onDone = opts.onDone,
         onError = opts.onError,
         args = { n = select("#", ...), ... },
@@ -108,7 +109,7 @@ end
 
 -- Görev içinde çağrılır: kare bütçesi dolduysa yield eder, true döndürür.
 function Runner.Checkpoint()
-    if current and (debugprofilestop() - frameStart) >= BUDGET_MS and coRunning() == current.co then
+    if current and (debugprofilestop() - frameStart) >= (current.budget or BUDGET_MS) and coRunning() == current.co then
         coYield()
         return true
     end
@@ -142,6 +143,7 @@ function Runner:GetStats()
         totalMs = stats.totalMs,
         maxFrameMs = stats.maxFrameMs,
         overruns = stats.overruns,
+        lastFail = stats.lastFail,
     }
 end
 
@@ -163,6 +165,9 @@ local function settle(task, ok, ...)
             pending = pending - 1
             stats.failed = stats.failed + 1
             local err = ...
+            -- scriptErrors kapalıyken de görünsün: hata sohbete yazılır
+            stats.lastFail = tostring(task.name) .. ": " .. tostring(err)
+            if QS.Print then QS:Print("Görev '%s' başarısız: %s", tostring(task.name), tostring(err)) end
             if task.onError then
                 safeCall(task.onError, err, task)
             else
@@ -217,7 +222,7 @@ frame:SetScript("OnUpdate", function()
             pop()
         else
             -- İlk resume her zaman yapılır (ilerleme garantisi); sonrakiler bütçeye tabidir.
-            if resumedAny and (debugprofilestop() - frameStart) >= BUDGET_MS then
+            if resumedAny and (debugprofilestop() - frameStart) >= (task.budget or BUDGET_MS) then
                 break
             end
             resumedAny = true
@@ -243,7 +248,7 @@ frame:SetScript("OnUpdate", function()
     if frameMs > stats.maxFrameMs then
         stats.maxFrameMs = frameMs
     end
-    if frameMs > BUDGET_MS then
+    if frameMs > (queue[head] and queue[head].budget or BUDGET_MS) + 1 then
         stats.overruns = stats.overruns + 1
     end
 

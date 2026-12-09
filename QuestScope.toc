@@ -2,7 +2,7 @@
 ## Title: QuestScope
 ## Notes: Modüler görev takipçisi, bölgesel seviyeleme planlayıcısı, dinamik harita katmanları ve görev zinciri tuvali.
 ## Version: 0.1.0
-## OptionalDeps: QuestieDB, Syndicator, ShortestPathForever
+## OptionalDeps: QuestieDB, Syndicator, ShortestPathForever, QuestonForever
 ## SavedVariablesPerCharacter: QuestScopeDB
 
 # Yükleme sırası: Core -> Locales -> Database -> UI -> Modules
@@ -23,6 +23,7 @@ Database\QuestieAdapter.lua
 Database\ChainDatabase.lua
 Database\QuestPoints.lua
 Database\ZoneIndex.lua
+Database\ZoneStats.lua
 
 # Ortak UI: şablon davranışları -> XML şablonları (QuestScope önekli) -> bunları kullanan pencereler
 UI\Components.lua
@@ -31,6 +32,9 @@ UI\Settings.lua
 UI\ControllerDriver.lua
 UI\Onboarding.lua
 UI\MainHub.lua
+UI\AtlasView.lua
+UI\ChainsView.lua
+UI\NpcsView.lua
 
 # Modüller (hepsi UI\Frames.xml'den sonra yüklenir)
 Modules\Tracker.lua

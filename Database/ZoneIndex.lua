@@ -42,6 +42,14 @@ function ZoneIndex:GetQuests(uiMapID)
     return byMap[uiMapID] or EMPTY
 end
 
+-- Dizinde görevi olan tüm harita kimlikleri (artan sırada).
+function ZoneIndex:GetMaps()
+    local out = {}
+    for uiMapID in pairs(byMap) do out[#out + 1] = uiMapID end
+    table.sort(out)
+    return out
+end
+
 function ZoneIndex:Build()
     local adapter = QS.QuestieAdapter
     if not adapter:IsReady() then return false end
@@ -72,6 +80,7 @@ function ZoneIndex:Build()
         return map, total
     end, {
         name = "ZoneIndex:Build",
+        budget = 5, -- tek seferlik büyük dizin: açılışta hızlı bitsin
         onDone = function(map, total)
             task = nil
             if not map then return end

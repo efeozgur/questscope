@@ -1,6 +1,7 @@
 local addonName, QS = ...
 
 local type, pairs, ipairs, pcall, tostring = type, pairs, ipairs, pcall, tostring
+local max = math.max
 local floor, rad, deg, cos, sin, atan2 = math.floor, math.rad, math.deg, math.cos, math.sin, math.atan2
 local format = string.format
 local tinsert = table.insert
@@ -12,7 +13,7 @@ local L, UI, Events, Geo = QS.L, QS.UI, QS.Events, QS.Geo
     * Blizzard'ın klasik koyu arka planı + UI-DialogBox-Gold-Border kenarlığı (tema ayarından bağımsız) ve
       koyu kırmızı UIPanelButtonTemplate düğmeleri.
     * Üst çubuk: ortada "<Bölge>  Seviye N", sağda aktif sekmeye göre yer tutucusu değişen arama kutusu ve kırmızı X.
-    * Sağ dış kenarda 8 kare ikon sekmesi (Guide, Chains, Dungeons, Items, Upgrades, Roadmap, NPCs, Settings);
+    * Sağ dış kenarda 8 kare ikon sekmesi (Guide, Chains, Dungeons, Items, Roadmap, NPCs, Settings);
       aktif sekmenin kenarlığı parlak sarı (1, 0.82, 0).
     * Kalıcı alt bilgi şeridi: odaklanılan görev (süper-izlenen) + rehber durumu; "Haritada Gör" ve "Oraya Git".
     * /qs ve mini harita düğmesiyle açılır (düğme sürükleyerek mini harita çevresinde konumlandırılır).
@@ -24,13 +25,15 @@ local L, UI, Events, Geo = QS.L, QS.UI, QS.Events, QS.Geo
 local Hub = {}
 QS.Hub = Hub
 
-local WIDTH, HEIGHT = 960, 600
-local RAIL_BUTTON, RAIL_GAP = 44, 6
+local WIDTH, HEIGHT = 1040, 690
+local RAIL_BUTTON, RAIL_GAP = 34, 6   -- sağ dış kenardaki dikey ikon rayı
+local CONTENT_TOP = 50                  -- tek şeritli başlığın altı
+local HEADER_HEIGHT = 34
 local FOOTER_HEIGHT = 44
 local GOLD = { 1, 0.82, 0, 1 }
 
 local FRAME_BACKDROP = {
-    bgFile = "Interface\\DialogFrame\\UI-DialogBox-Background-Dark",
+    bgFile = "Interface\\DialogFrame\\UI-DialogBox-Background",
     edgeFile = "Interface\\DialogFrame\\UI-DialogBox-Gold-Border",
     tile = true, tileSize = 32, edgeSize = 32,
     insets = { left = 11, right = 12, top = 12, bottom = 11 },
@@ -44,14 +47,14 @@ local RAIL_BACKDROP = {
 }
 
 local TABS = {
-    { key = "guide", icon = "Interface\\Icons\\INV_Misc_Book_09", name = L["Rehber"], hint = L["Rehber & Adımlar"], placeholder = L["Ara"] },
-    { key = "chains", icon = "Interface\\Icons\\Spell_Frost_ChainsOfIce", name = L["Zincirler"], hint = L["Görev Zincirleri"], placeholder = L["Zincir ara"] },
-    { key = "dungeons", icon = "Interface\\Icons\\Spell_Arcane_PortalIronForge", name = L["Zindanlar"], hint = L["Zindan & Raidler"], placeholder = L["Ara"] },
-    { key = "items", icon = "Interface\\Icons\\INV_Misc_Bag_08", name = L["Eşyalar"], hint = L["Eşya & Çanta"], placeholder = L["Ara"] },
-    { key = "upgrades", icon = "Interface\\Icons\\INV_Chest_Cloth_17", name = L["Yükseltmeler"], hint = L["Ekipman Yükseltmeleri"], placeholder = L["Ara"] },
-    { key = "roadmap", icon = "Interface\\Icons\\INV_Misc_Map_01", name = L["Yol Haritası"], hint = L["Bölge Seviye Yol Haritası"], placeholder = L["Ara"] },
-    { key = "npcs", icon = "Interface\\Icons\\INV_Misc_GroupLooking", name = L["NPC'ler"], hint = L["NPC & Hizmetler"], placeholder = L["NPC ara"] },
-    { key = "settings", icon = "Interface\\Icons\\INV_Feather_05", name = L["Ayarlar"], hint = L["Ayarlar & Modüller"], placeholder = L["Ara"] },
+    { key = "guide", main = true, icon = "Interface\\Icons\\INV_Misc_Book_09", name = L["Rehber"], hint = L["Rehber & Adımlar"], placeholder = L["Ara"] },
+    { key = "atlas", main = true, icon = "Interface\\Icons\\INV_Misc_Map02", name = L["Bölge"], hint = L["Bölge Atlası & İlerleme"], placeholder = L["Ara"] },
+    { key = "chains", main = true, icon = "Interface\\Icons\\Spell_Frost_ChainsOfIce", name = L["Zincirler"], hint = L["Görev Zincirleri"], placeholder = L["Zincir ara"] },
+    { key = "dungeons", main = true, icon = "Interface\\Icons\\Spell_Arcane_PortalIronForge", name = L["Zindanlar"], hint = L["Zindan & Raidler"], placeholder = L["Ara"] },
+    { key = "items", main = true, icon = "Interface\\Icons\\INV_Misc_Bag_08", name = L["Eşyalar"], hint = L["Eşya & Çanta"], placeholder = L["Ara"] },
+    { key = "roadmap", tool = true, icon = "Interface\\Icons\\INV_Misc_Map_01", name = L["Yol Haritası"], hint = L["Bölge Seviye Yol Haritası"], placeholder = L["Ara"] },
+    { key = "npcs", main = true, icon = "Interface\\Icons\\INV_Misc_GroupLooking", name = L["NPC'ler"], hint = L["NPC & Hizmetler"], placeholder = L["NPC ara"] },
+    { key = "settings", tool = true, icon = "Interface\\Icons\\INV_Feather_05", name = L["Ayarlar"], hint = L["Ayarlar & Modüller"], placeholder = L["Ara"] },
 }
 
 local function cfg()
@@ -61,7 +64,8 @@ end
 ---------------------------------------------------------------------------
 -- Durum
 ---------------------------------------------------------------------------
-local frame, content, titleText, searchBox, closeButton
+local frame, content, titleText, searchBox, closeButton, infoButton, strip, header
+local darkLayer, paperLayer, medalFrame, applyMode, headerBand, headerLine
 local railButtons = {}
 local pageDefs, pageFrames = {}, {}
 local activeTab
@@ -98,6 +102,10 @@ local function goToQuest(questID)
     end
 end
 
+-- Sayfaların (ör. Bölge Atlası) kullandığı ortak eylemler
+Hub.ShowQuestOnMap = showQuestOnMap
+Hub.GoToQuest = goToQuest
+
 ---------------------------------------------------------------------------
 -- Başlatıcı sayfalar (varsayılan; modüller RegisterPage ile kendi sayfalarını verebilir)
 ---------------------------------------------------------------------------
@@ -121,11 +129,6 @@ local LAUNCHERS = {
         title = L["Eşya & Çanta"],
         text = L["Eğitmen, tüccar ve hizmet NPC'lerini ada veya unvana göre arar, satıra tıklayınca oku başlatır. Syndicator yüklüyse eşyalarınızın çanta, banka, alt, posta ve lonca bankası adetlerini de listeler."],
         actions = { { L["Eşya sayımını aç"], function() openModuleWindow("npc") end } },
-    },
-    upgrades = {
-        title = L["Ekipman Yükseltmeleri"],
-        text = L["Ekipman yükseltme önerileri henüz QuestScope'a eklenmedi; bu sekme için bir veri kaynağı veya modül bulunmuyor."],
-        actions = {},
     },
     roadmap = {
         title = L["Bölge Seviye Yol Haritası"],
@@ -195,7 +198,7 @@ end
 function Hub:UpdateTitle()
     if not frame then return end
     local level = UnitLevel("player") or 0
-    titleText:SetText(format("|cffffd100%s|r  |cffffffff%s|r", zoneName(), format(L["Seviye %d"], level)))
+    titleText:SetText(format("%s   %s", zoneName(), format(L["Seviye %d"], level)))
 end
 
 function Hub:UpdateFooter()
@@ -237,14 +240,20 @@ end
 ---------------------------------------------------------------------------
 -- Sekmeler
 ---------------------------------------------------------------------------
-local function setRailState(button, active)
+local function setTabState(button, active)
+    if button.qsTool then
+        UI.SetBackdrop(button, {
+            backdrop = RAIL_BACKDROP, bg = { 0.05, 0.05, 0.07, 0.95 },
+            border = active and GOLD or { 0.35, 0.35, 0.38, 1 },
+        })
+        button.Icon:SetAlpha(active and 1 or 0.75)
+        return
+    end
     UI.SetBackdrop(button, {
-        backdrop = RAIL_BACKDROP,
-        bg = { 0.05, 0.05, 0.07, 0.95 },
-        border = active and GOLD or { 0.35, 0.35, 0.38, 1 }, -- aktif sekme parlak sarı kenarlıklı
+        backdrop = RAIL_BACKDROP, bg = active and { 0.16, 0.12, 0.04, 0.95 } or { 0.07, 0.07, 0.09, 0.95 },
+        border = active and GOLD or { 0.3, 0.3, 0.33, 1 }, -- aktif sekme altın kenarlık ve altın metin
     })
-    button.Icon:SetAlpha(active and 1 or 0.7)
-    button.Glow:SetShown(active)
+    if active then button.Label:SetTextColor(1, 0.82, 0) else button.Label:SetTextColor(0.75, 0.75, 0.78) end
 end
 
 function Hub:SelectTab(key)
@@ -267,9 +276,15 @@ function Hub:SelectTab(key)
     if def.onShow then def.onShow(page) end
 
     activeTab = key
-    for _, button in ipairs(railButtons) do setRailState(button, button.qsKey == key) end
+    for _, button in ipairs(railButtons) do setTabState(button, button.qsKey == key) end
     searchBox.Placeholder:SetText(def.placeholder or tabDef.placeholder or "")
     searchBox:SetText("")
+    searchBox:SetShown(not def.hideSearch)
+    -- Alt bilgi şeridi: sayfa tüm yüksekliği isterse (ör. Bölge) gizlenir
+    strip:SetShown(not def.hideFooter)
+    applyMode(def.parchment and true or false)
+    infoButton.qsTitle = def.infoTitle or tabDef.name
+    infoButton.qsLines = def.info or { tabDef.hint }
     if cfg() then cfg().lastTab = key end
 end
 
@@ -284,50 +299,84 @@ local function onSearchEnter(text)
     end
 end
 
-local function railTooltip(button)
-    GameTooltip:SetOwner(button, "ANCHOR_LEFT")
-    GameTooltip:SetText(button.qsName, 1, 0.82, 0)
-    GameTooltip:AddLine(button.qsHint, 1, 1, 1)
-    GameTooltip:Show()
-end
+local savePosition
 
+-- Sağ dış kenarda dikey ikon rayı: tüm sekmeler + pencere konumunu sıfırlama
 local function buildRail()
-    for index, tab in ipairs(TABS) do
+    local list = {}
+    for _, tab in ipairs(TABS) do list[#list + 1] = tab end
+    list[#list + 1] = { key = false, icon = "Interface\\Icons\\INV_Misc_Gear_01", name = L["Konumu sıfırla"], hint = L["Pencereyi ekranın ortasına alır."] }
+    local previous
+    for _, tab in ipairs(list) do
         local button = CreateFrame("Button", nil, frame)
         button:SetSize(RAIL_BUTTON, RAIL_BUTTON)
-        button:SetPoint("TOPLEFT", frame, "TOPRIGHT", -2, -50 - (index - 1) * (RAIL_BUTTON + RAIL_GAP))
-        button.qsKey, button.qsName, button.qsHint = tab.key, tab.name, tab.hint
-
+        if previous then
+            button:SetPoint("TOPLEFT", previous, "BOTTOMLEFT", 0, -RAIL_GAP)
+        else
+            button:SetPoint("TOPLEFT", frame, "TOPRIGHT", -6, -(HEADER_HEIGHT + 22))
+        end
+        button.qsKey, button.qsName, button.qsHint, button.qsTool = tab.key, tab.name, tab.hint, true
         button.Icon = button:CreateTexture(nil, "ARTWORK")
-        button.Icon:SetPoint("TOPLEFT", button, "TOPLEFT", 5, -5)
-        button.Icon:SetPoint("BOTTOMRIGHT", button, "BOTTOMRIGHT", -5, 5)
+        button.Icon:SetPoint("TOPLEFT", button, "TOPLEFT", 3, -3)
+        button.Icon:SetPoint("BOTTOMRIGHT", button, "BOTTOMRIGHT", -3, 3)
         button.Icon:SetTexture(tab.icon)
         button.Icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
-
-        -- Aktif sekmenin etrafında parlayan sarı halka
-        button.Glow = button:CreateTexture(nil, "OVERLAY")
-        button.Glow:SetTexture("Interface\\Buttons\\UI-ActionButton-Border")
-        button.Glow:SetBlendMode("ADD")
-        button.Glow:SetVertexColor(1, 0.82, 0, 0.8)
-        button.Glow:SetPoint("CENTER", button, "CENTER", 0, 0)
-        button.Glow:SetSize(RAIL_BUTTON * 1.7, RAIL_BUTTON * 1.7)
-        button.Glow:Hide()
-
         button:SetHighlightTexture("Interface\\Buttons\\ButtonHilight-Square", "ADD")
-        button:SetScript("OnClick", function(self) Hub:SelectTab(self.qsKey) end)
-        button:SetScript("OnEnter", railTooltip)
+        button:SetScript("OnClick", function(self)
+            if self.qsKey then
+                Hub:SelectTab(self.qsKey)
+            else
+                frame:ClearAllPoints()
+                frame:SetPoint("CENTER", UIParent, "CENTER", -20, 0)
+                savePosition(frame)
+            end
+        end)
+        button:SetScript("OnEnter", function(self)
+            GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+            GameTooltip:SetText(self.qsName, 1, 0.82, 0)
+            GameTooltip:AddLine(self.qsHint, 1, 1, 1)
+            GameTooltip:Show()
+        end)
         button:SetScript("OnLeave", function() GameTooltip:Hide() end)
-        setRailState(button, false)
-        railButtons[index] = button
+        setTabState(button, false)
+        railButtons[#railButtons + 1] = button
+        previous = button
     end
 end
 
 ---------------------------------------------------------------------------
 -- Pencere
 ---------------------------------------------------------------------------
-local function savePosition(self)
+savePosition = function(self)
     local point, _, relPoint, x, y = self:GetPoint()
     if cfg() and point then cfg().pos = { point = point, relPoint = relPoint, x = x, y = y } end
+end
+
+-- Zemin kipi: paper = yırtık parşömen penceresi (içerik kenarlardan içeride), değilse koyu çerçeve
+applyMode = function(paper)
+    darkLayer:SetShown(not paper)
+    paperLayer:SetShown(paper)
+    -- Parşömende başlık şeridi yok: yazı doğrudan kâğıda, koyu mürekkeple yazılır
+    headerBand:SetShown(not paper)
+    headerLine:SetShown(not paper)
+    if paper then titleText:SetTextColor(0.227, 0.141, 0.063) else titleText:SetTextColor(1, 0.82, 0) end
+    local inset, drop = paper and 26 or 11, paper and 18 or 11
+    header:ClearAllPoints()
+    header:SetPoint("TOPLEFT", frame, "TOPLEFT", inset, -drop)
+    header:SetPoint("TOPRIGHT", frame, "TOPRIGHT", -(inset + 1), -drop)
+    medalFrame:ClearAllPoints()
+    medalFrame:SetPoint("TOPLEFT", frame, "TOPLEFT", paper and -10 or 2, paper and 6 or -1)
+    strip:ClearAllPoints()
+    strip:SetPoint("BOTTOMLEFT", frame, "BOTTOMLEFT", paper and 34 or 14, paper and 26 or 12)
+    strip:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", paper and -34 or -14, paper and 26 or 12)
+    content:ClearAllPoints()
+    local left, top = paper and 34 or 18, paper and CONTENT_TOP + 8 or CONTENT_TOP
+    content:SetPoint("TOPLEFT", frame, "TOPLEFT", left, -top)
+    if strip:IsShown() then
+        content:SetPoint("BOTTOMRIGHT", strip, "TOPRIGHT", -4, 8)
+    else
+        content:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", paper and -34 or -18, paper and 30 or 16)
+    end
 end
 
 local function build()
@@ -338,7 +387,6 @@ local function build()
     frame:SetToplevel(true)
     frame:SetMovable(true)
     frame:SetClampedToScreen(true)
-    frame:SetClampRectInsets(0, RAIL_BUTTON + 4, 0, 0) -- sağ kenardaki sekme rayı da ekranda kalsın
     frame:EnableMouse(true)
     frame:RegisterForDrag("LeftButton")
     frame:SetScript("OnDragStart", function(self) self:StartMoving() end)
@@ -346,7 +394,14 @@ local function build()
         self:StopMovingOrSizing()
         savePosition(self)
     end)
-    UI.SetBackdrop(frame, { backdrop = FRAME_BACKDROP, bg = { 1, 1, 1, 1 }, border = { 1, 1, 1, 1 } })
+    -- İki zemin: koyu Blizzard çerçevesi (varsayılan) ve yırtık kenarlı parşömen (Bölge sayfası)
+    darkLayer = CreateFrame("Frame", nil, frame)
+    darkLayer:SetAllPoints()
+    UI.SetBackdrop(darkLayer, { backdrop = FRAME_BACKDROP, bg = { 1, 1, 1, 1 }, border = { 1, 1, 1, 1 } })
+    paperLayer = frame:CreateTexture(nil, "BACKGROUND")
+    paperLayer:SetAllPoints()
+    paperLayer:SetTexture("Interface\\AddOns\\" .. addonName .. "\\Media\\parchment")
+    paperLayer:Hide()
 
     local pos = c.pos
     if type(pos) == "table" and pos.point then
@@ -356,26 +411,73 @@ local function build()
     end
     tinsert(UISpecialFrames, "QuestScopeMainHub")
 
-    -- Üst çubuk: ortada bölge + seviye, sağda arama kutusu ve kırmızı X
+    -- Üst başlık: tek ince şerit; solda portre madalyonu, ortada "Bölge  Seviye N", sağda (i) ve X
+    header = CreateFrame("Frame", nil, frame)
+    header:SetHeight(HEADER_HEIGHT - 8)
+    local band = header:CreateTexture(nil, "BACKGROUND")
+    headerBand = band
+    band:SetAllPoints()
+    band:SetColorTexture(0.13, 0.08, 0.04, 0.95)
+    local bandLine = header:CreateTexture(nil, "BORDER")
+    headerLine = bandLine
+    bandLine:SetPoint("BOTTOMLEFT", header, "BOTTOMLEFT", 0, 0)
+    bandLine:SetPoint("BOTTOMRIGHT", header, "BOTTOMRIGHT", 0, 0)
+    bandLine:SetHeight(1)
+    bandLine:SetColorTexture(0.78, 0.6, 0.2, 0.9)
+
+    -- Portre madalyonu: yuvarlak kırpılmış simge + altın halka (mini harita düğmesindeki halkanın geometrisi)
+    local medal = CreateFrame("Frame", nil, frame)
+    medalFrame = medal
+    medal:SetSize(66, 66)
+    medal:SetFrameLevel(frame:GetFrameLevel() + 6)
+    local portrait = medal:CreateTexture(nil, "ARTWORK")
+    portrait:SetSize(34, 34)
+    portrait:SetPoint("CENTER", medal, "TOPLEFT", 66 * 0.292, -66 * 0.274)
+    if SetPortraitToTexture then
+        pcall(SetPortraitToTexture, portrait, "Interface\Icons\INV_Misc_Book_09")
+    else
+        portrait:SetTexture("Interface\Icons\INV_Misc_Book_09")
+    end
+    local ring = medal:CreateTexture(nil, "OVERLAY")
+    ring:SetAllPoints()
+    ring:SetTexture("Interface\Minimap\MiniMap-TrackingBorder")
+
     titleText = frame:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
-    titleText:SetPoint("TOP", frame, "TOP", 0, -17)
-    titleText:SetFont(STANDARD_TEXT_FONT, 17, "OUTLINE")
-    titleText:SetShadowOffset(1, -1)
-    titleText:SetShadowColor(0, 0, 0, 1)
+    titleText:SetPoint("CENTER", header, "CENTER", 0, 0)
+    titleText:SetTextColor(1, 0.82, 0)
 
     local ok, close = pcall(CreateFrame, "Button", nil, frame, "UIPanelCloseButton")
     if not (ok and close) then close = CreateFrame("Button", nil, frame, "QuestScopeCloseButtonTemplate") end
-    close:SetPoint("TOPRIGHT", frame, "TOPRIGHT", -6, -6)
+    close:SetSize(26, 26)
+    close:SetPoint("RIGHT", header, "RIGHT", 2, 0)
     close:SetScript("OnClick", function() frame:Hide() end)
     closeButton = close
 
-    searchBox = UI.CreateSearchBox(frame, L["Ara"], nil)
-    searchBox:SetSize(210, 22)
-    searchBox:SetPoint("RIGHT", close, "LEFT", -6, 0)
-    searchBox.onEnter = onSearchEnter
+    -- Bilgi (i) ikonu: açık sekmenin ne yaptığını anlatan ipucu (X'in solunda)
+    infoButton = CreateFrame("Button", nil, frame)
+    infoButton:SetSize(20, 20)
+    infoButton:SetPoint("RIGHT", close, "LEFT", -4, 0)
+    infoButton:SetNormalTexture("Interface\Common\help-i")
+    infoButton:SetHighlightTexture("Interface\Common\help-i", "ADD")
+    infoButton:SetScript("OnEnter", function(self)
+        GameTooltip:SetOwner(self, "ANCHOR_BOTTOM")
+        GameTooltip:SetText(self.qsTitle or "", 1, 0.82, 0)
+        for _, line in ipairs(self.qsLines or {}) do GameTooltip:AddLine(line, 1, 1, 1, true) end
+        GameTooltip:Show()
+    end)
+    infoButton:SetScript("OnLeave", function() GameTooltip:Hide() end)
 
-    -- Alt bilgi şeridi
-    local strip = CreateFrame("Frame", nil, frame)
+    searchBox = UI.CreateSearchBox(frame, L["Ara"], nil)
+    searchBox:SetSize(190, 22)
+    searchBox:SetPoint("RIGHT", infoButton, "LEFT", -10, 0)
+    searchBox.onEnter = onSearchEnter
+    searchBox.onChanged = function(value)
+        local def = pageDefs[activeTab]
+        if def and def.onSearchChanged then def.onSearchChanged(value) end
+    end
+
+    -- Alt bilgi şeridi (Bölge gibi tam yükseklik isteyen sayfalarda gizlenir)
+    strip = CreateFrame("Frame", nil, frame)
     strip:SetPoint("BOTTOMLEFT", frame, "BOTTOMLEFT", 14, 12)
     strip:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", -14, 12)
     strip:SetHeight(FOOTER_HEIGHT)
@@ -413,10 +515,11 @@ local function build()
 
     -- Sayfa alanı
     content = CreateFrame("Frame", nil, frame)
-    content:SetPoint("TOPLEFT", frame, "TOPLEFT", 18, -52)
+    content:SetPoint("TOPLEFT", frame, "TOPLEFT", 18, -CONTENT_TOP)
     content:SetPoint("BOTTOMRIGHT", strip, "TOPRIGHT", -4, 8)
 
     buildRail()
+    applyMode(false)
 
     frame:SetScript("OnShow", function()
         Hub:UpdateTitle()
@@ -447,6 +550,10 @@ function Hub:Toggle()
     else
         self:Open()
     end
+end
+
+function Hub:GetActiveTab()
+    return activeTab
 end
 
 function Hub:IsOpen()

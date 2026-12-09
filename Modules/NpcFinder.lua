@@ -176,7 +176,7 @@ local function buildIndex()
                 end
                 local record = {
                     id = summary.id, name = summary.name, sub = summary.subName, services = services,
-                    uiMap = summary.zone and adapter:GetUiMapIdForArea(summary.zone) or nil,
+                    uiMap = summary.zone and adapter:GetUiMapIdForArea(summary.zone) or nil, area = summary.zone,
                     faction = summary.faction,
                     lname = lower(summary.name), lsub = summary.subName and lower(summary.subName) or "",
                 }
@@ -223,6 +223,7 @@ function Finder:EnsureIndex()
     index.building = true
     buildTask = Runner:Enqueue(buildIndex, {
         name = "NpcFinder:Index",
+        budget = 5,
         onDone = function(npcs, byId, items, itemVendors, npcItems)
             buildTask = nil
             index.building = false
@@ -411,6 +412,32 @@ end
 
 function Finder:IsSyndicatorAvailable()
     return Syn.Available() ~= nil
+end
+
+-- Bölge Atlası / NPC sayfası için dizin erişimi (dizin hazır değilse nil).
+function Finder:GetRecords()
+    return index.ready and index.npcs or nil
+end
+
+function Finder:GetRecord(npcID)
+    return index.byId and index.byId[npcID] or nil
+end
+
+function Finder.NearestSpawn(npcID)
+    return nearestSpawn(npcID)
+end
+
+function Finder.FactionAllows(record)
+    return factionAllows(record)
+end
+
+function Finder.ServiceLabel(key)
+    local service = SERVICE_BY_KEY[key]
+    return service and service.label or key
+end
+
+function Finder.NpcRow(record, spawn)
+    return npcRow(record, spawn)
 end
 
 -- Satırdaki hedefe yönlendirme oku başlatır.
@@ -908,7 +935,22 @@ function Finder:OnSettingChanged(_, key)
     if key == "rpgMode" and frame and frame:IsShown() then renderNpcRows() end
 end
 
+-- NPC dizini girişte kurulur ama zincir dizini bittikten SONRA: Runner kuyruğu FIFO olduğu için
+-- önce kurulursa Zincirler sekmesi onun arkasında bekler.
+function Finder:OnChainUpdated(_, kind)
+    if kind == "evaluated" then self:EnsureIndex() end
+end
+
+function Finder:OnQuestieReady()
+    C_Timer.After(45, function()
+        if Finder.enabled then Finder:EnsureIndex() end -- zincir olayı gelmezse yine de kur
+    end)
+end
+
 function Finder:OnEnable()
+    Events:Subscribe("QS_QUESTIE_READY", self, "OnQuestieReady")
+    Events:Subscribe("QS_CHAINDB_UPDATED", self, "OnChainUpdated")
+    if QS.QuestieAdapter:IsReady() and QS.ChainDB and QS.ChainDB:IsEvaluated() then self:EnsureIndex() end
     Events:Subscribe("QS_NPCFINDER_READY", self, "OnIndexReady")
     Events:Subscribe("QS_SETTING_CHANGED", self, "OnSettingChanged")
 end
