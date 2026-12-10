@@ -313,6 +313,70 @@ local function getLine(index)
     return line
 end
 
+-- Chronicle'ın seçili adımı ve adımdaki görevlerin kimlikleri (yoksa nil)
+local function chronicleStepInfo()
+    local chronicle = QS.Chronicle
+    local c = cfg()
+    if not (chronicle and chronicle.enabled and chronicle.GetCurrentStep) or (c and c.showChronicle == false) then return nil end
+    local current = chronicle:GetCurrentStep()
+    if not (current and current.x and current.y and current.map) then return nil end
+    local quests = {}
+    for _, goal in ipairs(current.goals or {}) do
+        if goal.questID then quests[goal.questID] = true end
+    end
+    return current, quests
+end
+
+local GOAL_VERB = { accept = L["Al"], ["do"] = L["Yap"], turnin = L["Teslim et"] }
+
+-- Chronicle adım işareti: kırmızı elmas + adım numarası + hafif kırmızı hale (görev simgelerinden belirgin biçimde farklı)
+local function getChronicleMarker()
+    local marker = world.chronicle
+    if marker then return marker end
+    marker = CreateFrame("Button", nil, world.overlay)
+    marker:SetSize(34, 34)
+    marker:SetFrameLevel(world.overlay:GetFrameLevel() + 20)
+
+    local halo = marker:CreateTexture(nil, "BACKGROUND")
+    halo:SetTexture(WHITE)
+    pcall(halo.SetMask, halo, CIRCLE_MASK)
+    halo:SetPoint("CENTER")
+    halo:SetSize(48, 48)
+    halo:SetVertexColor(0.9, 0.15, 0.1, 0.28)
+
+    local function diamond(size, layer, r, g, b)
+        local t = marker:CreateTexture(nil, "ARTWORK", nil, layer)
+        t:SetTexture(WHITE)
+        t:SetSize(size, size)
+        t:SetPoint("CENTER")
+        t:SetVertexColor(r, g, b, 1)
+        if t.SetRotation then t:SetRotation(math.rad(45)) end
+        return t
+    end
+    diamond(24, 0, 1, 0.85, 0.35)
+    diamond(19, 1, 0.6, 0.08, 0.08)
+
+    marker.Text = marker:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+    marker.Text:SetPoint("CENTER", marker, "CENTER", 0, 0)
+    marker.Text:SetTextColor(1, 0.95, 0.8)
+
+    marker:SetScript("OnEnter", function(self)
+        local chronicle = QS.Chronicle
+        local current = chronicle and chronicle:GetCurrentStep()
+        if not current then return end
+        GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+        GameTooltip:SetText(format(L["Chronicle adımı %d/%d"], chronicle:GetCursor(), chronicle:GetStepCount()), 1, 0.82, 0)
+        if current.label then GameTooltip:AddLine(current.label, 1, 1, 1) end
+        for _, goal in ipairs(current.goals or {}) do
+            GameTooltip:AddLine((GOAL_VERB[goal.kind] or goal.kind) .. ": " .. (goal.title or "?"), 0.9, 0.9, 0.9)
+        end
+        GameTooltip:Show()
+    end)
+    marker:SetScript("OnLeave", function() GameTooltip:Hide() end)
+    world.chronicle = marker
+    return marker
+end
+
 local function layoutWorld()
     local overlay = world.overlay
     if not overlay then return end
@@ -322,6 +386,7 @@ local function layoutWorld()
     world.lastWidth, world.lastHeight, world.lastScale = width, height, scale
 
     local pinScale = max(0.3, min(6, 1 / scale))
+    local chronicleStep, chronicleQuests = chronicleStepInfo()
     for index, desc in ipairs(world.descs) do
         local pin = world.pins[index]
         if pin then
@@ -329,6 +394,20 @@ local function layoutWorld()
             pin:ClearAllPoints()
             pin:SetPoint("CENTER", overlay, "TOPLEFT", desc.nx * width / pinScale, -desc.ny * height / pinScale)
             pin:Show()
+            -- Chronicle adımındaki görevlerin pinleri kırmızı halkayla vurgulanır
+            if chronicleQuests and chronicleQuests[desc.questID] then
+                if not pin.Ring then
+                    pin.Ring = pin:CreateTexture(nil, "BACKGROUND")
+                    pin.Ring:SetTexture(WHITE)
+                    pcall(pin.Ring.SetMask, pin.Ring, CIRCLE_MASK)
+                    pin.Ring:SetPoint("CENTER")
+                    pin.Ring:SetSize(32, 32)
+                    pin.Ring:SetVertexColor(0.9, 0.15, 0.1, 0.5)
+                end
+                pin.Ring:Show()
+            elseif pin.Ring then
+                pin.Ring:Hide()
+            end
         end
     end
     for index = #world.descs + 1, #world.pins do
@@ -365,6 +444,22 @@ local function layoutWorld()
     end
     for index = circleCount + 1, #world.circles do world.circles[index]:Hide() end
     for index = lineCount + 1, #world.lines do world.lines[index]:Hide() end
+
+    -- Chronicle adım işareti
+    local nx, ny
+    if chronicleStep and world.mapID then
+        nx, ny = Geo.Project(chronicleStep.map, chronicleStep.x, chronicleStep.y, world.mapID, false)
+    end
+    if nx then
+        local marker = getChronicleMarker()
+        marker:SetScale(pinScale)
+        marker:ClearAllPoints()
+        marker:SetPoint("CENTER", overlay, "TOPLEFT", nx * width / pinScale, -ny * height / pinScale)
+        marker.Text:SetText(tostring(QS.Chronicle:GetCursor()))
+        marker:Show()
+    elseif world.chronicle then
+        world.chronicle:Hide()
+    end
 end
 
 local function worldTick(self, elapsed)
@@ -1063,6 +1158,11 @@ function MapCanvas:OnSettingChanged(_, group)
     self:ScheduleCardRefresh()
 end
 
+-- Chronicle'da seçili adım değişti: pinleri yeniden hesaplamadan işareti günceller
+function MapCanvas:OnChronicle()
+    if world.overlay and world.overlay:IsShown() then layoutWorld() end
+end
+
 function MapCanvas:OnAddonLoaded(_, loadedName)
     if loadedName == "Blizzard_WorldMap" then self:ScheduleWorld() end
 end
@@ -1084,6 +1184,8 @@ function MapCanvas:OnEnable()
         Events:Subscribe(event, self, "OnQuestEvent")
     end
     Events:Subscribe("QS_SETTING_CHANGED", self, "OnSettingChanged")
+    Events:Subscribe("QS_CHRONICLE_STEP", self, "OnChronicle")
+    Events:Subscribe("QS_CHRONICLE_UPDATED", self, "OnChronicle")
     Events:Subscribe("QS_STYLE_CHANGED", self, "OnSettingChanged") -- çubuk renkleri tema değişince yeniden uygulanır
     Events:Subscribe("ADDON_LOADED", self, "OnAddonLoaded")
     self.hasMouseEvent = Events:Subscribe("GLOBAL_MOUSE_UP", self, "OnGlobalMouseUp")

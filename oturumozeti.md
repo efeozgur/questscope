@@ -47,3 +47,12 @@ Proje: WoW Classic "Forever" (Interface 16001, Lua 5.1) eklentisi. Kullanıcı T
 
 ## Yararlı komutlar
 `/qs` Hub, `/qs perf` kuyruk durumu + son hata, `/qs debug`, `/qs chronicle`, `/qs arrow [clear|lock|reset|to N]`, `/qs locale en|tr`, `/console scriptErrors 1`.
+
+## Oturum 3 özeti (takipçi, hedef kartı, Chronicle, harita)
+Yapılanlar (hepsi oyunda doğrulanmadı; katlama düğmeleri hariç, onu kullanıcı doğruladı):
+- **Takipçi**: zincir zaman çizgisi (mevcut adım ayrı simge), görevler arası elmas ayraç, aktif görev için sakin mor sol şerit + hafif gradyan (altın/mavi/krem/mor zemin ve nabız animasyonu reddedildi), yön oku aktif göreve döner, görev başına katlama düğmesi.
+- **Hedef kartı** (kalıcı parşömen "WANTED" tarzı, takipçinin yanına yapışır): 3D yaratık portresi, 4 tip (poster/wide/compact/minimal), temalar, boyut/portre yüksekliği/taraf/3D ayarları (Ayarlar > Takipçi > Hedef kartı). Portre/simgeye tıklayınca yön oku göreve döner; ipucu kutusu başlık + sarmalı satırla yenilendi.
+- **Chronicle** parşömen tasarımı: "Şimdi" kartı, zaman çizgisi, Geri/Atla/İleri düğme metni düzeltildi, `excludedTab` nil hatası giderildi, oyuncu seviyesinin altındaki bantlar soluk ("düşük seviye"), günlükteki görevler `[alındı]/[günlükte]/[hazır]` etiketli.
+- **Dünya haritası**: Chronicle'da seçili adım için kırmızı elmas işaret + halka (Ayarlar > Harita > "Chronicle adım işareti").
+Tuzaklar: Lua yollarında `\` kullan (tek `\` doku yolunu sessizce bozar); Python ile yazarken CRLF/LF'yi normalize et.
+Açık: hepsini oyunda doğrula; Chronicle 4-6 bandının nedeni anlaşılmadı; mini harita işareti ve hover ödül/parti ipucu önerildi, yapılmadı; OzgurX markası hâlâ eklenmedi.

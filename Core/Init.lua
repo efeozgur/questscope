@@ -102,6 +102,13 @@ QS.DEFAULTS = {
             watchedOnly = true,     -- yalnızca izlenen görevler
             showLegend = true,      -- oyun kolu kısayol satırı
             chainTimeline = true,   -- zincir görevlerinde zaman çizgisi
+            objectiveCard = true,   -- aktif görevin hedef kartı (takipçinin yanında)
+            cardModel = true,       -- kartta 3B yaratık portresi
+            cardScale = 1,          -- kart boyutu çarpanı
+            cardStage = 92,         -- portre alanı yüksekliği
+            cardLayout = "poster",  -- "poster" | "wide" | "compact" | "minimal"
+            cardTheme = "parchment", -- "parchment" | "dark" | "arcane" | "forest" | "crimson"
+            cardSide = "auto",      -- "auto" | "left" | "right"
             width = 300,
             height = 420,
             collapsed = {},         -- daraltılmış bölge başlıkları
@@ -112,6 +119,7 @@ QS.DEFAULTS = {
             showMinimap = true,     -- mini harita katmanı
             showAreas = true,       -- hedef alan kaplamaları
             showStarters = true,    -- alınabilir görevlerin başlatıcıları
+            showChronicle = true,   -- Chronicle'ın seçili adımı dünya haritasında işaretlenir
         },
         onboarding = { done = false, step = 1 },
         hub = {

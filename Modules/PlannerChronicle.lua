@@ -302,7 +302,7 @@ local function planZone(zoneMap)
         local lo = floor((quest.requiredLevel - 1) / bandSize) * bandSize + 1
         local band = bandOf[lo]
         if not band then
-            band = { lo = lo, hi = lo + bandSize - 1, quests = {} }
+            band = { lo = lo, hi = lo + bandSize - 1, quests = {}, behind = (lo + bandSize - 1) < playerLevel - greenRange }
             bandOf[lo] = band
             bands[#bands + 1] = band
         end
@@ -445,6 +445,7 @@ local function planZone(zoneMap)
                     y = point and point.y or (current and current.y) or posY,
                     label = point and point.name or nil, goals = { goal },
                     requiredLevel = item.quest.requiredLevel,
+                    behind = band.behind or nil, -- seviyesinin çok altında: listede kalır, soluk gösterilir
                 }
                 steps[#steps + 1] = current
             end
@@ -461,7 +462,7 @@ local function planZone(zoneMap)
 
     local resultBands = {}
     for index, band in ipairs(bands) do
-        resultBands[index] = { lo = band.lo, hi = band.hi, steps = band.steps or {}, questCount = #band.quests }
+        resultBands[index] = { lo = band.lo, hi = band.hi, steps = band.steps or {}, questCount = #band.quests, behind = band.behind }
     end
     sort(excluded, function(a, b)
         if a.key ~= b.key then return a.key < b.key end
@@ -516,12 +517,22 @@ function Chronicle:GetCursor()
 end
 
 -- Otomatik ilerleme: imleç tamamlanmış/atlanmış adımdaysa ilk bekleyen adıma gider.
+local behindEngaged = false -- kullanıcı düşük seviyeli bir adımı kendisi seçtiyse otomatik atlama yapılmaz
 local function advanceCursor()
     if not plan then return end
     local steps = plan.steps
     local target = cursor
-    while steps[target] and (stepDone(steps[target]) or skipped[stepKey(steps[target])]) do
+    local function passed(stepData, skipBehind)
+        return stepDone(stepData) or skipped[stepKey(stepData)] or (skipBehind and stepData.behind and true or false)
+    end
+    local skipBehind = not behindEngaged
+    while steps[target] and passed(steps[target], skipBehind) do
         target = target + 1
+    end
+    if skipBehind and not steps[target] then
+        -- Güncel seviyede adım kalmadıysa düşük seviyeli bekleyenlere dön
+        target = 1
+        while steps[target] and passed(steps[target], false) do target = target + 1 end
     end
     cursor = min(target, max(1, #steps))
     if #steps > 0 and steps[cursor] and (stepDone(steps[cursor]) or skipped[stepKey(steps[cursor])]) then
@@ -566,6 +577,7 @@ end
 function Chronicle:NextStep()
     if not plan then return end
     cursor = min(#plan.steps, cursor + 1)
+    if plan.steps[cursor] and plan.steps[cursor].behind then behindEngaged = true end
     navigateToCurrent()
     notify()
 end
@@ -573,6 +585,7 @@ end
 function Chronicle:PrevStep()
     if not plan then return end
     cursor = max(1, cursor - 1)
+    if plan.steps[cursor] and plan.steps[cursor].behind then behindEngaged = true end
     navigateToCurrent()
     notify()
 end
@@ -610,6 +623,7 @@ function Chronicle:Replan()
             if not result then return end
             if plan and plan.zoneMap ~= result.zoneMap then
                 cursor = 1
+                behindEngaged = false
                 wipe(skipped)
             end
             plan = result
@@ -717,7 +731,7 @@ _G.QuestScopeAPI.Chronicle = {
 ---------------------------------------------------------------------------
 -- Pencere
 ---------------------------------------------------------------------------
-local frame, scroll, content
+local frame, scroll, content, hero, railTex
 local summaryZone, summaryBar, summaryNote, excludedTab, excludedPanel, excludedScroll, excludedContent, footerNote
 local actionAnchor -- adım düğmeleri satırının sol düğmesi (kaydırma alanı bunun altına bağlanır)
 local stepCards, bandHeads, excludedRows = {}, {}, {}
@@ -740,6 +754,108 @@ local function parchmentBox(frame, selected, light)
 end
 
 local GOAL_TEXT = { accept = L["Al"], ["do"] = L["Yap"], turnin = L["Teslim et"] }
+local GOAL_ICON = {
+    accept = "|TInterface\\GossipFrame\\AvailableQuestIcon:14:14:0:0|t",
+    ["do"] = "|TInterface\\GossipFrame\\IncompleteQuestIcon:14:14:0:0|t",
+    turnin = "|TInterface\\GossipFrame\\ActiveQuestIcon:14:14:0:0|t",
+}
+local GOAL_COLOR = { accept = "1f6f8b", ["do"] = "8a4b0a", turnin = "2a7a2a" }
+local CHECK_ICON = "|TInterface\\RaidFrame\\ReadyCheck-Ready:14:14:0:0|t"
+
+-- Parşömen tonlu ilerleme çubuğu (SetProgress / SetLabel, animasyonlu çubukla aynı arayüz)
+local function makeParchmentBar(parent)
+    local bar = CreateFrame("Frame", nil, parent)
+    bar:SetHeight(18)
+    local back = bar:CreateTexture(nil, "BACKGROUND")
+    back:SetAllPoints()
+    back:SetColorTexture(0.36, 0.25, 0.12, 0.3)
+    bar.Fill = bar:CreateTexture(nil, "ARTWORK")
+    bar.Fill:SetPoint("TOPLEFT", bar, "TOPLEFT", 1, -1)
+    bar.Fill:SetPoint("BOTTOMLEFT", bar, "BOTTOMLEFT", 1, 1)
+    bar.Fill:SetColorTexture(0.3, 0.55, 0.22, 0.95)
+    if bar.Fill.SetGradient and CreateColor then
+        pcall(bar.Fill.SetGradient, bar.Fill, "HORIZONTAL", CreateColor(0.22, 0.45, 0.18, 1), CreateColor(0.45, 0.7, 0.28, 1))
+    end
+    local function edge(point1, point2, w, h)
+        local t = bar:CreateTexture(nil, "BORDER")
+        t:SetColorTexture(0.36, 0.22, 0.1, 0.9)
+        t:SetPoint(point1)
+        t:SetPoint(point2)
+        if w then t:SetWidth(w) end
+        if h then t:SetHeight(h) end
+    end
+    edge("TOPLEFT", "TOPRIGHT", nil, 1)
+    edge("BOTTOMLEFT", "BOTTOMRIGHT", nil, 1)
+    edge("TOPLEFT", "BOTTOMLEFT", 1, nil)
+    edge("TOPRIGHT", "BOTTOMRIGHT", 1, nil)
+    bar.Text = bar:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    bar.Text:SetPoint("CENTER")
+    bar.Text:SetTextColor(0.15, 0.09, 0.03)
+    bar.fraction = 0
+    function bar:SetProgress(fraction)
+        self.fraction = max(0, min(1, fraction or 0))
+        self.Fill:SetWidth(max(0.001, (self:GetWidth() - 2) * self.fraction))
+        self.Fill:SetShown(self.fraction > 0)
+    end
+    function bar:SetLabel(text) self.Text:SetText(text or "") end
+    bar:SetScript("OnSizeChanged", function(self) self:SetProgress(self.fraction) end)
+    return bar
+end
+
+-- Parşömen adım metni: simge + renkli eylem + görev adı; altında konum ve seviye notu
+local function embeddedStepText(stepData, rpg, level)
+    local lines = {}
+    local dim = stepData.behind and true or false
+    for _, goal in ipairs(stepData.goals) do
+        local done = goalDone(goal)
+        local icon = done and CHECK_ICON or (GOAL_ICON[goal.kind] or "")
+        local verb = GOAL_TEXT[goal.kind] or goal.kind
+        local color = done and "3f6b3f" or (GOAL_COLOR[goal.kind] or "5a3a1a")
+        local title = goal.title or "?"
+        if dim and not done then
+            color = "9a8a70" -- seviyesinin altındaki görev: soluk ton
+            title = "|cff9a8a70" .. title .. "|r"
+        end
+        if done then title = "|cff7a6a50" .. title .. "|r" end
+        -- Görev zaten alınmış (günlükte) ama henüz teslim edilmemiş: mavi etiket
+        local tag = ""
+        if inLog(goal.questID) and not isCompleted(goal.questID) then
+            if goal.kind == "accept" then
+                tag = "  |cff2f5f8f[" .. L["alındı"] .. "]|r"
+            elseif isReady(goal.questID) then
+                tag = "  |cff2a7a2a[" .. L["hazır"] .. "]|r"
+            else
+                tag = "  |cff2f5f8f[" .. L["günlükte"] .. "]|r"
+            end
+        end
+        lines[#lines + 1] = format("%s |cff%s%s|r  %s%s", icon, color, verb, title, tag)
+    end
+    if stepData.label then lines[#lines + 1] = "|cff6e5034(" .. stepData.label .. ")|r" end
+    if not rpg and stepData.requiredLevel and stepData.requiredLevel > level then
+        lines[#lines + 1] = "|cff8a3a10" .. format(L["Seviye %d gerekli"], stepData.requiredLevel) .. "|r"
+    end
+    return table.concat(lines, "\n")
+end
+
+-- Durak düğmesi: tamamlandıysa yeşil onay, etkinse kırmızı, değilse açık kâğıt rengi
+local function updateNode(card, number, isCurrent, done)
+    if not card.Node then return end
+    if done then
+        card.Node:SetColorTexture(0.38, 0.62, 0.3, 1)
+        card.NodeText:SetText("")
+        card.NodeCheck:Show()
+    elseif isCurrent then
+        card.Node:SetColorTexture(0.62, 0.1, 0.1, 1)
+        card.NodeText:SetText(number)
+        card.NodeText:SetTextColor(1, 0.95, 0.8)
+        card.NodeCheck:Hide()
+    else
+        card.Node:SetColorTexture(0.93, 0.85, 0.66, 1)
+        card.NodeText:SetText(number)
+        card.NodeText:SetTextColor(0.227, 0.141, 0.063)
+        card.NodeCheck:Hide()
+    end
+end
 local GOLD = { 1, 0.82, 0, 1 }
 
 -- Hariç tutma gerekçesi: kırmızı etiket metni (ör. "Sadece Savaşçı", "Önkoşul Eksik: X")
@@ -760,6 +876,13 @@ local function getBandHead(index)
         head = content:CreateFontString(nil, "ARTWORK", "GameFontNormal")
         head:SetJustifyH("LEFT")
         UI:StyleText(head, "title")
+        head.Mark = content:CreateTexture(nil, "ARTWORK")
+        head.Mark:SetSize(10, 10)
+        head.Mark:SetColorTexture(0.62, 0.1, 0.1, 1)
+        if head.Mark.SetRotation then head.Mark:SetRotation(math.rad(45)) end
+        head.Line = content:CreateTexture(nil, "ARTWORK")
+        head.Line:SetHeight(1)
+        head.Line:SetColorTexture(0.45, 0.3, 0.15, 0.55)
         bandHeads[index] = head
     end
     return head
@@ -776,12 +899,28 @@ local function getStepCard(index)
         card.Label:SetPoint("TOPRIGHT", card, "TOPRIGHT", -8, -6)
         card.Label:SetJustifyV("TOP")
         card.Label:SetWordWrap(true)
+        if embedded then
+            local edge = card:CreateTexture(nil, "BORDER")
+            edge:SetColorTexture(0.36, 0.22, 0.1, 1)
+            edge:SetSize(22, 22)
+            edge:SetPoint("TOPLEFT", card, "TOPLEFT", -31, -3)
+            card.Node = card:CreateTexture(nil, "OVERLAY")
+            card.Node:SetSize(20, 20)
+            card.Node:SetPoint("TOPLEFT", card, "TOPLEFT", -30, -4)
+            card.NodeText = card:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+            card.NodeText:SetPoint("CENTER", card.Node, "CENTER", 0, 0)
+            card.NodeCheck = card:CreateTexture(nil, "OVERLAY", nil, 1)
+            card.NodeCheck:SetSize(14, 14)
+            card.NodeCheck:SetPoint("CENTER", card.Node, "CENTER", 0, 0)
+            card.NodeCheck:SetTexture("Interface\\RaidFrame\\ReadyCheck-Ready")
+        end
         card.OnSelect = function(selfCard)
             local target = selfCard.qsStep
             if not (plan and target) then return end
             for position, candidate in ipairs(plan.steps) do
                 if candidate == target then
                     cursor = position
+                    behindEngaged = candidate.behind and true or behindEngaged
                     break
                 end
             end
@@ -800,6 +939,9 @@ local function stepText(stepData, number, isCurrent, rpg, level)
         local mark = goalDone(goal) and (embedded and "|cff2a7a2a[x]|r " or "|cff55ff55[x]|r ") or ""
         local kind = GOAL_TEXT[goal.kind] or goal.kind
         local title = goal.title
+        if inLog(goal.questID) and not isCompleted(goal.questID) then
+            title = title .. (embedded and "  |cff2f5f8f[" or "  |cff66aaff[") .. (goal.kind == "accept" and L["alındı"] or L["günlükte"]) .. "]|r"
+        end
         if position == 1 then
             local label = stepData.label and ((embedded and "  |cff6e5034- " or "  |cff999999- ") .. stepData.label .. "|r") or ""
             local head = format("%d. [%s] %s", number, kind, title)
@@ -858,11 +1000,15 @@ end
 
 local function render()
     if not (frame and frame:IsShown()) then return end
+    -- Pencere kurulurken (ör. arka plan uygulanırken tetiklenen boyut olayı) parçalar henüz yoksa çizme
+    if not (scroll and excludedTab and excludedPanel and excludedScroll and summaryBar) then return end
     local rpg = QS.db.settings.rpgMode == true
 
     for _, card in ipairs(stepCards) do card:Hide() end
     for _, head in ipairs(bandHeads) do head:Hide() end
 
+    if hero then hero:SetShown(plan ~= nil) end
+    if railTex then railTex:Hide() end
     if not plan then
         summaryZone:SetText(Chronicle:IsPlanning() and L["Plan hesaplanıyor..."] or L["Plan henüz hazır değil (QuestieDB / bölge dizini bekleniyor)."])
         summaryBar:SetProgress(0, true)
@@ -890,17 +1036,50 @@ local function render()
     for position, stepData in ipairs(plan.steps) do numbers[stepData] = position end
     local current = plan.steps[cursor]
 
+    -- Üstte "Şimdi" kartı: etkin adım büyük ve net gösterilir
+    if hero then
+        if current then
+            hero.Head:SetText("|cff9a1c1c" .. L["Şimdi"] .. "|r  |cff6e5034" .. format(L["Adım %d / %d"], cursor, #plan.steps) .. "|r")
+            hero.Body:SetText(embeddedStepText(current, rpg, stats.level))
+        else
+            hero.Head:SetText("|cff3f6b3f" .. L["Plan tamam"] .. "|r")
+            hero.Body:SetText(L["Tüm adımlar tamamlandı."])
+        end
+        hero.Body:SetWidth(max(80, hero:GetWidth() - 28))
+        hero:SetHeight(30 + hero.Body:GetStringHeight() + 12)
+    end
+
     local y, cardIndex = 0, 0
+    local railTop, railBottom
+    local cardX = embedded and 34 or 0
     for bandIndex, band in ipairs(plan.bands) do
         if #band.steps > 0 then
             local head = getBandHead(bandIndex)
             if embedded then head:SetTextColor(INK[1], INK[2], INK[3]) end
             head:ClearAllPoints()
-            head:SetPoint("TOPLEFT", content, "TOPLEFT", 2, -y)
+            head:SetPoint("TOPLEFT", content, "TOPLEFT", embedded and 34 or 2, -y)
             head:SetText(rpg and format(L["Aralık %d/%d"], bandIndex, #plan.bands)
                 or format(L["Seviye %d-%d  (%d adım)"], band.lo, band.hi, #band.steps))
+            if embedded and band.behind then
+                head:SetText(head:GetText() .. "  |cff8f7f66" .. L["düşük seviye"] .. "|r")
+                head:SetTextColor(0.5, 0.42, 0.32)
+            end
             head:Show()
-            y = y + 22
+            if embedded then
+                railTop = railTop or (y + 9)
+                head.Mark:ClearAllPoints()
+                head.Mark:SetPoint("CENTER", content, "TOPLEFT", 14, -(y + 9))
+                head.Mark:Show()
+                head.Line:ClearAllPoints()
+                head.Line:SetPoint("LEFT", head, "RIGHT", 8, 0)
+                head.Line:SetWidth(max(10, width - 34 - head:GetStringWidth() - 16))
+                head.Line:Show()
+                y = y + 28
+            else
+                head.Mark:Hide()
+                head.Line:Hide()
+                y = y + 22
+            end
 
             for _, stepData in ipairs(band.steps) do
                 cardIndex = cardIndex + 1
@@ -908,9 +1087,14 @@ local function render()
                 local isCurrent = (stepData == current)
                 card.qsStep = stepData
                 card:ClearAllPoints()
-                card:SetPoint("TOPLEFT", content, "TOPLEFT", 0, -y)
+                card:SetPoint("TOPLEFT", content, "TOPLEFT", cardX, -y)
                 card:SetPoint("TOPRIGHT", content, "TOPRIGHT", -4, -y)
-                card.Label:SetText(stepText(stepData, numbers[stepData], isCurrent, rpg, stats.level))
+                if embedded then
+                    card.Label:SetText(embeddedStepText(stepData, rpg, stats.level))
+                    updateNode(card, numbers[stepData], isCurrent, stepDone(stepData))
+                else
+                    card.Label:SetText(stepText(stepData, numbers[stepData], isCurrent, rpg, stats.level))
+                end
                 card:SetSelected(isCurrent)
                 if isCurrent and card.SetBackdropBorderColor and not UI:GetStyle().minimalist then
                     card:SetBackdropBorderColor(GOLD[1], GOLD[2], GOLD[3], GOLD[4]) -- etkin adım: altın kenarlık
@@ -919,15 +1103,23 @@ local function render()
                     parchmentBox(card, isCurrent, true)
                     card.Label:SetTextColor(INK[1], INK[2], INK[3])
                 end
-                card:SetAlpha(stepDone(stepData) and 0.7 or 1)
+                card:SetAlpha(stepDone(stepData) and 0.7 or (embedded and stepData.behind and 0.6 or 1))
                 local height = card.Label:GetStringHeight() + 14
                 card:SetHeight(height)
                 card:Show()
                 card.qsTop, card.qsHeight = y, height
-                y = y + height + 4
+                y = y + height + 6
+                railBottom = y - 12
             end
             y = y + 4
         end
+    end
+    if embedded and railTex and railTop and railBottom then
+        railTex:ClearAllPoints()
+        railTex:SetPoint("TOPLEFT", content, "TOPLEFT", 13, -railTop)
+        railTex:SetPoint("BOTTOMLEFT", content, "TOPLEFT", 13, -railBottom)
+        railTex:SetWidth(2)
+        railTex:Show()
     end
     scroll:SetContentHeight(y)
 
@@ -959,6 +1151,12 @@ end
 local function makeButton(parent, label, width, onClick)
     local button = CreateFrame("Button", nil, parent, "QuestScopeChoiceTemplate")
     button:SetSize(width, 22)
+    -- Şablondaki sol işaret ve 26 px'lik iç boşluk kısa düğmelerde yazıyı kesiyordu: işareti gizle, yazıyı ortala
+    if button.Marker then button.Marker:Hide() end
+    button.Label:ClearAllPoints()
+    button.Label:SetPoint("LEFT", button, "LEFT", 6, 0)
+    button.Label:SetPoint("RIGHT", button, "RIGHT", -6, 0)
+    button.Label:SetJustifyH("CENTER")
     button:SetLabel(label)
     button.OnSelect = onClick
     if embedded then
@@ -997,26 +1195,59 @@ local function buildWindow(host)
     summaryZone = UI:CreateFontString(body, "", "title", "GameFontNormalLarge")
     summaryZone:SetPoint("TOPLEFT", body, "TOPLEFT", 2, -2)
     summaryZone:SetPoint("TOPRIGHT", body, "TOPRIGHT", -2, -2)
-    summaryBar = UI.CreateAnimatedProgressBar(body, 100, 16, "CENTER")
+    summaryBar = embedded and makeParchmentBar(body) or UI.CreateAnimatedProgressBar(body, 100, 16, "CENTER")
     summaryBar:SetPoint("TOPLEFT", summaryZone, "BOTTOMLEFT", 0, -6)
     summaryBar:SetPoint("TOPRIGHT", summaryZone, "BOTTOMRIGHT", 0, -6)
     summaryNote = UI:CreateFontString(body, "", "muted", "GameFontDisableSmall")
     summaryNote:SetPoint("TOPLEFT", summaryBar, "BOTTOMLEFT", 0, -4)
     summaryNote:SetPoint("TOPRIGHT", summaryBar, "BOTTOMRIGHT", 0, -4)
 
+    -- Gömülü sayfada özetin altına "Şimdi" kartı: etkin adım büyük gösterilir; tıklayınca yön oku bu adıma döner
+    local rowAnchor = summaryNote
+    if embedded then
+        hero = CreateFrame("Frame", nil, body, "QuestScopeCardTemplate")
+        hero:SetPoint("TOPLEFT", summaryNote, "BOTTOMLEFT", 0, -8)
+        hero:SetPoint("TOPRIGHT", summaryNote, "BOTTOMRIGHT", 0, -8)
+        hero:SetHeight(60)
+        parchmentBox(hero, true)
+        hero.Head = hero:CreateFontString(nil, "ARTWORK", "GameFontNormal")
+        hero.Head:SetPoint("TOPLEFT", hero, "TOPLEFT", 14, -11)
+        hero.Head:SetJustifyH("LEFT")
+        hero.Body = hero:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
+        hero.Body:SetPoint("TOPLEFT", hero, "TOPLEFT", 14, -30)
+        hero.Body:SetJustifyH("LEFT")
+        hero.Body:SetJustifyV("TOP")
+        hero.Body:SetWordWrap(true)
+        hero.Body:SetTextColor(INK[1], INK[2], INK[3])
+        hero:EnableMouse(true)
+        hero:SetScript("OnMouseUp", function() navigateToCurrent() end)
+        hero:SetScript("OnEnter", function(self)
+            GameTooltip:SetOwner(self, "ANCHOR_BOTTOM")
+            GameTooltip:SetText(L["Yön okunu bu adıma çevir"])
+            GameTooltip:Show()
+        end)
+        hero:SetScript("OnLeave", function() GameTooltip:Hide() end)
+        rowAnchor = hero
+    end
+
     -- Adım gezinme düğmeleri (özet çubuğunun sağında, sağ alta hizalı)
-    local forward = makeButton(body, L["İleri"], 56, function() Chronicle:NextStep() end)
-    forward:SetPoint("TOPRIGHT", summaryNote, "BOTTOMRIGHT", 0, -4)
-    local skip = makeButton(body, L["Atla"], 56, function() Chronicle:SkipStep() end)
+    local forward = makeButton(body, L["İleri"], 64, function() Chronicle:NextStep() end)
+    forward:SetPoint("TOPRIGHT", rowAnchor, "BOTTOMRIGHT", 0, rowAnchor == hero and -6 or -4)
+    local skip = makeButton(body, L["Atla"], 64, function() Chronicle:SkipStep() end)
     skip:SetPoint("RIGHT", forward, "LEFT", -4, 0)
-    local back = makeButton(body, L["Geri"], 56, function() Chronicle:PrevStep() end)
+    local back = makeButton(body, L["Geri"], 64, function() Chronicle:PrevStep() end)
     back:SetPoint("RIGHT", skip, "LEFT", -4, 0)
     local replan = makeButton(body, L["Yeniden planla"], 110, function() Chronicle:Replan() end)
-    replan:SetPoint("TOPLEFT", summaryNote, "BOTTOMLEFT", 0, -4)
+    replan:SetPoint("TOPLEFT", rowAnchor, "BOTTOMLEFT", 0, rowAnchor == hero and -6 or -4)
     actionAnchor = replan
 
     scroll = UI.CreateScrollArea(body)
     content = scroll:GetContent()
+    if embedded then
+        railTex = content:CreateTexture(nil, "BACKGROUND")
+        railTex:SetColorTexture(0.45, 0.3, 0.15, 0.55)
+        railTex:Hide()
+    end
 
     -- Atlanan görevler: altta açılır/kapanır sekme ve panel
     excludedTab = makeButton(body, "", 100, function()
@@ -1036,6 +1267,7 @@ local function buildWindow(host)
 
     summaryNote:SetHeight(14)
     if embedded then
+        summaryZone:SetFontObject(_G.GameFontNormalHuge or "GameFontNormalLarge")
         summaryZone:SetTextColor(INK[1], INK[2], INK[3])
         summaryNote:SetTextColor(INK2[1], INK2[2], INK2[3])
         footerNote:SetTextColor(INK2[1], INK2[2], INK2[3])

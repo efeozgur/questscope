@@ -736,6 +736,39 @@ local function buildAppearance(page)
         setIn("tracker", "alpha", value)
     end, percent)
 
+    page:heading(L["Hedef kartı"])
+    page:toggle(L["Aktif görevin hedef kartı"], function() return getIn("tracker", "objectiveCard") ~= false end,
+        function(checked) setIn("tracker", "objectiveCard", checked) end)
+    page:toggle(L["3B portreyi göster"], function() return getIn("tracker", "cardModel") ~= false end,
+        function(checked) setIn("tracker", "cardModel", checked) end)
+    page:choice({
+        { key = "poster", label = L["Afiş (dikey, portreli)"] },
+        { key = "wide", label = L["Geniş (yatay, portreli)"] },
+        { key = "compact", label = L["Kompakt (simge + çubuk)"] },
+        { key = "minimal", label = L["Minimal (tek satır + çubuk)"] },
+    }, function() return getIn("tracker", "cardLayout") or "poster" end, function(key) setIn("tracker", "cardLayout", key) end,
+        L["Kart tipi"])
+    page:choice({
+        { key = "parchment", label = L["Parşömen"] },
+        { key = "dark", label = L["Koyu"] },
+        { key = "arcane", label = L["Gizemli (mor)"] },
+        { key = "forest", label = L["Orman (yeşil)"] },
+        { key = "crimson", label = L["Kızıl"] },
+    }, function() return getIn("tracker", "cardTheme") or "parchment" end, function(key) setIn("tracker", "cardTheme", key) end,
+        L["Kart teması"])
+    page:slider(L["Kart boyutu"], 0.7, 1.6, 0.05, function() return getIn("tracker", "cardScale") or 1 end, function(value)
+        setIn("tracker", "cardScale", value)
+    end, percent)
+    page:slider(L["Portre yüksekliği"], 60, 160, 4, function() return getIn("tracker", "cardStage") or 92 end, function(value)
+        setIn("tracker", "cardStage", value)
+    end)
+    page:choice({
+        { key = "auto", label = L["Otomatik (ekran konumuna göre)"] },
+        { key = "left", label = L["Takipçinin solunda"] },
+        { key = "right", label = L["Takipçinin sağında"] },
+    }, function() return getIn("tracker", "cardSide") or "auto" end, function(key) setIn("tracker", "cardSide", key) end,
+        L["Kart konumu"])
+
     page:heading(L["RPG Modu"])
     page:toggle(L["RPG Modu"], function() return Settings:Get("rpgMode") == true end,
         function(checked) Settings:Set("rpgMode", checked) end,
@@ -787,6 +820,7 @@ local function buildMap(page)
         page:toggle(label, function() return getIn("mapCanvas", key) ~= false end, function(checked) setIn("mapCanvas", key, checked) end)
     end
     mapToggle(L["Dünya haritası katmanı"], "showWorld")
+    mapToggle(L["Chronicle adım işareti (dünya haritası)"], "showChronicle")
     mapToggle(L["Mini harita katmanı"], "showMinimap")
     mapToggle(L["Hedef alan kaplamaları"], "showAreas")
     mapToggle(L["Alınabilir görev pinleri"], "showStarters")

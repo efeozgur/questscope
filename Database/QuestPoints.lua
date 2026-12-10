@@ -19,7 +19,7 @@ local MAX_POINTS_PER_ENTITY = 40
 
 local cache = {}
 
-local function collect(entities, kind, out)
+local function collect(entities, kind, out, isNpc)
     local adapter = QS.QuestieAdapter
     for _, entity in ipairs(entities) do
         local count = 0
@@ -32,7 +32,7 @@ local function collect(entities, kind, out)
                         count = count + 1
                         out[#out + 1] = {
                             uiMap = uiMap, x = point.x / 100, y = point.y / 100,
-                            kind = kind, name = entity.name, entityId = entity.id,
+                            kind = kind, name = entity.name, entityId = entity.id, npc = isNpc or nil,
                         }
                     end
                 end
@@ -48,11 +48,11 @@ local function build(questID)
     if not spawns then return nil end
 
     local record = { questID = questID, starters = {}, finishers = {}, targets = {} }
-    collect(spawns.starters.npcs, "starter", record.starters)
+    collect(spawns.starters.npcs, "starter", record.starters, true)
     collect(spawns.starters.objects, "starter", record.starters)
-    collect(spawns.finishers.npcs, "finisher", record.finishers)
+    collect(spawns.finishers.npcs, "finisher", record.finishers, true)
     collect(spawns.finishers.objects, "finisher", record.finishers)
-    collect(spawns.targets.npcs, "target", record.targets)
+    collect(spawns.targets.npcs, "target", record.targets, true)
     collect(spawns.targets.objects, "target", record.targets)
 
     if spawns.trigger then

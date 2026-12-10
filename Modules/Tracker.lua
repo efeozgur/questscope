@@ -178,7 +178,7 @@ local function buildObjectives(questID)
         if progress then
             text = gsub(text, ":?%s*%d+/%d+%s*$", "") -- sayı çubuğun içinde gösterilir
         end
-        result[#result + 1] = { text = text, finished = finished, progress = progress, current = current, total = total }
+        result[#result + 1] = { text = text, finished = finished, progress = progress, current = current, total = total, type = objective.type }
     end
     return result
 end
@@ -593,57 +593,541 @@ local function onLineClick(line, button)
     end
 end
 
--- Hover: özet, hedefler, ödüller ve parti üyelerinin ilerlemesi
-local function onTitleEnter(line)
-    local quest = line.qsQuest
-    if not quest then return end
+-- Hover: "arananlar" afişi gibi görev hedefi kartı. Takipçinin yanına yapışan parşömen kart:
+-- üstte hedef türü (TOPLA/ÖLDÜR...), hedef adı, solda eşya simgesi, sağda yaratık modeli, altta ad, görev adı ve sayaç.
+-- Takipçi ekranın sağ yarısındaysa kart soluna, sol yarısındaysa sağına açılır.
+local INK = { 0.227, 0.141, 0.063 }
+local function hex(r, g, b)
+    return format("|cff%02x%02x%02x", floor(r * 255 + 0.5), floor(g * 255 + 0.5), floor(b * 255 + 0.5))
+end
+local CARD_WIDTH, CARD_PAD = 180, 12
+local panel
+local visualCache = {}
+
+local VERBS = {
+    item = "TOPLA", monster = "ÖLDÜR", object = "ETKİLEŞ", event = "KEŞFET", reputation = "İTİBAR",
+}
+local FALLBACK_ICONS = {
+    item = "Interface\\Icons\\INV_Misc_Bag_08",
+    monster = "Interface\\Icons\\Ability_Creature_Cursed_02",
+    object = "Interface\\Icons\\INV_Misc_Gear_01",
+}
+
+-- { icon, npcID, npcName } : QuestieDB'den, görev başına bir kez
+local function objectiveVisual(quest)
+    local cached = visualCache[quest.id]
+    if cached then return cached end
+    local visual = {}
+    local adapter = QS.QuestieAdapter
+    if adapter and adapter:IsReady() then
+        local details = adapter:GetQuestDetails(quest.id)
+        local o = details and details.objectives
+        if o then
+            local item = o.items and o.items[1]
+            if item and item.id then
+                local icon = C_Item and C_Item.GetItemIconByID and C_Item.GetItemIconByID(item.id) or (GetItemIcon and GetItemIcon(item.id))
+                visual.icon = icon
+            end
+            local creature = o.creatures and o.creatures[1]
+            if creature and creature.id then visual.npcID, visual.npcName = creature.id, creature.text end
+        end
+        if not visual.npcID then
+            local record = QS.QuestPoints:Get(quest.id)
+            for _, point in ipairs(record and record.targets or {}) do
+                if point.npc and point.entityId and point.entityId > 0 then
+                    visual.npcID, visual.npcName = point.entityId, point.name
+                    break
+                end
+            end
+        end
+    end
+    if adapter and adapter:IsReady() then visualCache[quest.id] = visual end -- veri hazır değilken önbelleğe alma
+    return visual
+end
+
+-- Kart temaları (ayarlardan seçilir). paper: "parchment" dokusu ya da düz renk.
+local THEMES = {
+    parchment = { paper = "parchment", outer = { 0.3, 0.19, 0.07, 1 }, inner = { 0.75, 0.58, 0.25, 0.8 },
+        verb = { 0.15, 0.32, 0.7 }, ink = { 0.227, 0.141, 0.063 }, quest = { 0.5, 0.33, 0.1 }, extra = { 0.4, 0.28, 0.12 },
+        done = { 0.12, 0.5, 0.12 }, stage = { 0.08, 0.06, 0.04, 0.55 } },
+    dark = { paper = { 0.09, 0.09, 0.11, 0.96 }, outer = { 0, 0, 0, 1 }, inner = { 0.8, 0.65, 0.25, 0.7 },
+        verb = { 0.45, 0.7, 1 }, ink = { 0.95, 0.92, 0.85 }, quest = { 0.85, 0.72, 0.35 }, extra = { 0.75, 0.75, 0.75 },
+        done = { 0.35, 0.85, 0.35 }, stage = { 0, 0, 0, 0.5 } },
+    arcane = { paper = { 0.12, 0.09, 0.22, 0.96 }, outer = { 0.05, 0.03, 0.12, 1 }, inner = { 0.55, 0.49, 0.96, 0.8 },
+        verb = { 0.7, 0.62, 1 }, ink = { 0.93, 0.9, 1 }, quest = { 0.75, 0.68, 1 }, extra = { 0.78, 0.74, 0.92 },
+        done = { 0.45, 0.9, 0.55 }, stage = { 0.04, 0.02, 0.1, 0.55 } },
+    forest = { paper = { 0.07, 0.15, 0.1, 0.96 }, outer = { 0.02, 0.07, 0.04, 1 }, inner = { 0.45, 0.75, 0.4, 0.8 },
+        verb = { 0.6, 0.9, 0.5 }, ink = { 0.9, 0.96, 0.88 }, quest = { 0.65, 0.85, 0.5 }, extra = { 0.75, 0.85, 0.72 },
+        done = { 0.5, 0.95, 0.5 }, stage = { 0.02, 0.06, 0.03, 0.55 } },
+    crimson = { paper = { 0.17, 0.07, 0.07, 0.96 }, outer = { 0.08, 0.02, 0.02, 1 }, inner = { 0.85, 0.35, 0.3, 0.8 },
+        verb = { 1, 0.55, 0.45 }, ink = { 0.98, 0.9, 0.88 }, quest = { 0.95, 0.65, 0.5 }, extra = { 0.88, 0.78, 0.75 },
+        done = { 0.5, 0.9, 0.5 }, stage = { 0.08, 0.02, 0.02, 0.55 } },
+}
+Tracker.CardThemes = { "parchment", "dark", "arcane", "forest", "crimson" }
+
+local function buildPanel()
+    panel = CreateFrame("Frame", "QuestScopeObjectivePanel", UIParent)
+    panel:SetFrameStrata("TOOLTIP")
+    panel:SetClampedToScreen(true)
+    panel:EnableMouse(false)
+    panel:SetWidth(CARD_WIDTH)
+    local paper = panel:CreateTexture(nil, "BACKGROUND")
+    paper:SetAllPoints()
+    panel.Paper = paper
+
+    -- Çift çerçeve: dış koyu kahve, iç altın
+    local function frameLines(inset)
+        local list = {}
+        local function line(point1, point2, w, h)
+            local t = panel:CreateTexture(nil, "BORDER")
+            list[#list + 1] = t
+            t:SetPoint(point1, panel, point1, point1:find("RIGHT") and -inset or inset, point1:find("TOP") and -inset or inset)
+            t:SetPoint(point2, panel, point2, point2:find("RIGHT") and -inset or inset, point2:find("TOP") and -inset or inset)
+            if w then t:SetWidth(w) end
+            if h then t:SetHeight(h) end
+        end
+        line("TOPLEFT", "TOPRIGHT", nil, 1)
+        line("BOTTOMLEFT", "BOTTOMRIGHT", nil, 1)
+        line("TOPLEFT", "BOTTOMLEFT", 1, nil)
+        line("TOPRIGHT", "BOTTOMRIGHT", 1, nil)
+        return list
+    end
+    panel.Outer = frameLines(0)
+    panel.Inner = frameLines(3)
+
+    panel.Verb = panel:CreateFontString(nil, "ARTWORK", "GameFontNormalSmall")
+    panel.Verb:SetPoint("TOP", panel, "TOP", 0, -CARD_PAD)
+    panel.Verb:SetTextColor(0.15, 0.32, 0.7)
+    panel.Name = panel:CreateFontString(nil, "ARTWORK", "GameFontNormal")
+    panel.Name:SetWidth(CARD_WIDTH - CARD_PAD * 2)
+    panel.Name:SetTextColor(INK[1], INK[2], INK[3])
+    panel.Name:SetWordWrap(true)
+
+    -- Görsel alanı: koyu zemin + model (yoksa büyük simge)
+    panel.Stage = panel:CreateTexture(nil, "ARTWORK")
+    panel.Stage:SetColorTexture(0.08, 0.06, 0.04, 0.55)
+    panel.IconBack = panel:CreateTexture(nil, "ARTWORK", nil, 1)
+    panel.IconBack:SetColorTexture(0.12, 0.08, 0.04, 1)
+    panel.Icon = panel:CreateTexture(nil, "ARTWORK", nil, 2)
+    panel.Icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+    local ok, model = pcall(CreateFrame, "PlayerModel", nil, panel)
+    if ok and model then
+        panel.Model = model
+        model:SetFrameLevel(panel:GetFrameLevel() + 2)
+        -- Model yüklenince yüz portresine yakınlaştır (yüklenmeden önce çağrılan ayar kaybolabilir)
+        model:SetScript("OnModelLoaded", function(self)
+            if self.SetPortraitZoom then pcall(self.SetPortraitZoom, self, 0.8) end
+            if self.SetCamera then pcall(self.SetCamera, self, 0) end
+            if self.SetRotation then pcall(self.SetRotation, self, 0.35) end
+        end)
+    end
+
+    panel.Target = panel:CreateFontString(nil, "ARTWORK", "GameFontNormal")
+    panel.Target:SetWidth(CARD_WIDTH - CARD_PAD * 2)
+    panel.Target:SetTextColor(INK[1], INK[2], INK[3])
+    panel.Quest = panel:CreateFontString(nil, "ARTWORK", "GameFontNormalSmall")
+    panel.Quest:SetWidth(CARD_WIDTH - CARD_PAD * 2)
+    panel.Quest:SetWordWrap(false)
+    panel.Quest:SetTextColor(0.5, 0.33, 0.1)
+    panel.Count = panel:CreateFontString(nil, "ARTWORK", "GameFontNormalLarge")
+    panel.Count:SetTextColor(INK[1], INK[2], INK[3])
+    panel.Extra = panel:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
+    panel.Extra:SetWidth(CARD_WIDTH - CARD_PAD * 2)
+    panel.Extra:SetTextColor(0.4, 0.28, 0.12)
+    panel.Extra:SetWordWrap(true)
+    -- Portre / simge alanı tıklanabilir: yön oku bu göreve döner
+    local click = CreateFrame("Button", nil, panel)
+    click:SetFrameLevel(panel:GetFrameLevel() + 6)
+    click:RegisterForClicks("LeftButtonUp")
+    local glow = click:CreateTexture(nil, "OVERLAY")
+    glow:SetAllPoints()
+    glow:SetColorTexture(1, 1, 1, 0.14)
+    glow:Hide()
+    click.Glow = glow
+    click:SetScript("OnEnter", function(self)
+        self.Glow:Show()
+        local cx = panel:GetCenter()
+        local half = (UIParent:GetWidth() or 0) / 2
+        GameTooltip:SetOwner(self, (cx and cx > half) and "ANCHOR_LEFT" or "ANCHOR_RIGHT")
+        local quest = panel.qsQuest
+        local title = quest and (quest.name or (QS.QuestieAdapter and QS.QuestieAdapter.GetQuestName and QS.QuestieAdapter:GetQuestName(quest.id)))
+        if title then GameTooltip:AddLine(title, 1, 0.82, 0, true) end
+        GameTooltip:AddLine(L["Yön okunu bu göreve çevir"], 0.8, 0.8, 0.8, true)
+        GameTooltip:Show()
+    end)
+    click:SetScript("OnLeave", function(self)
+        self.Glow:Hide()
+        GameTooltip:Hide()
+    end)
+    click:SetScript("OnClick", function()
+        local quest = panel.qsQuest
+        if quest then focusQuest(quest.id) end
+    end)
+    click:Hide()
+    panel.Click = click
+    panel.BarBG = panel:CreateTexture(nil, "ARTWORK")
+    panel.BarFill = panel:CreateTexture(nil, "ARTWORK", nil, 1)
+    panel:Hide()
+end
+
+local function hideObjectivePanel()
+    if panel then
+        panel:Hide()
+        if panel.Model then panel.Model:ClearModel() end
+        panel.qsNpc = nil -- model boşaltıldı: sonraki gösterimde yeniden yüklenmeli
+    end
+end
+
+local function stripCount(text)
+    text = gsub(text or "", ":?%s*%d+/%d+%s*$", "")
+    return text
+end
+
+local function applyTheme(name)
+    local theme = THEMES[name] or THEMES.parchment
+    local paper = theme.paper
+    if paper == "parchment" then
+        panel.Paper:SetTexture("Interface\\AddOns\\" .. addonName .. "\\Media\\parchment")
+        panel.Paper:SetVertexColor(1, 1, 1, 1)
+    else
+        panel.Paper:SetColorTexture(paper[1], paper[2], paper[3], paper[4])
+    end
+    for _, t in ipairs(panel.Outer) do t:SetColorTexture(unpack(theme.outer)) end
+    for _, t in ipairs(panel.Inner) do t:SetColorTexture(unpack(theme.inner)) end
+    panel.Verb:SetTextColor(unpack(theme.verb))
+    panel.Name:SetTextColor(unpack(theme.ink))
+    panel.Target:SetTextColor(unpack(theme.ink))
+    panel.Quest:SetTextColor(unpack(theme.quest))
+    panel.Extra:SetTextColor(unpack(theme.extra))
+    panel.Stage:SetColorTexture(unpack(theme.stage))
+    panel.BarBG:SetColorTexture(unpack(theme.stage))
+    panel.BarBG:SetAlpha(1)
+    panel.BarFill:SetColorTexture(theme.verb[1], theme.verb[2], theme.verb[3], 1)
+    return theme
+end
+
+local function setText(fontString, width, justify, wrap)
+    fontString:ClearAllPoints()
+    fontString:SetWidth(width)
+    fontString:SetJustifyH(justify)
+    fontString:SetWordWrap(wrap)
+    fontString:Show()
+end
+
+-- Modeli verilen çerçeveye oturtur; yüklenirse true. Aynı yaratık için yeniden yüklemez (titreşimi önler).
+local function placeModel(visual, c, anchor, x1, y1, x2, y2)
+    local m = panel.Model
+    if not (m and visual.npcID and not (c and c.cardModel == false)) then
+        if m then m:Hide(); panel.qsNpc = nil end
+        return false
+    end
+    m:ClearAllPoints()
+    m:SetPoint("TOPLEFT", anchor, "TOPLEFT", x1, y1)
+    m:SetPoint("BOTTOMRIGHT", anchor, "BOTTOMRIGHT", x2, y2)
+    local ok = true
+    if panel.qsNpc ~= visual.npcID then
+        m:ClearModel()
+        ok = pcall(m.SetCreature, m, visual.npcID)
+        if ok then
+            panel.qsNpc = visual.npcID
+            if m.SetPortraitZoom then pcall(m.SetPortraitZoom, m, 0.8) end
+        end
+    end
+    if ok then m:Show() else m:Hide(); panel.qsNpc = nil end
+    return ok
+end
+
+local function placeIcon(texture, size, point, anchor, relPoint, x, y)
+    panel.Icon:SetTexture(texture)
+    panel.Icon:ClearAllPoints()
+    panel.Icon:SetSize(size, size)
+    panel.Icon:SetPoint(point, anchor, relPoint, x, y)
+    panel.IconBack:ClearAllPoints()
+    panel.IconBack:SetPoint("TOPLEFT", panel.Icon, "TOPLEFT", -2, 2)
+    panel.IconBack:SetPoint("BOTTOMRIGHT", panel.Icon, "BOTTOMRIGHT", 2, -2)
+    panel.Icon:Show()
+    panel.IconBack:Show()
+end
+
+-- Tıklama alanını verilen bölgenin üstüne oturtur.
+local function placeClick(region, grow)
+    grow = grow or 0
+    panel.Click:ClearAllPoints()
+    panel.Click:SetPoint("TOPLEFT", region, "TOPLEFT", -grow, grow)
+    panel.Click:SetPoint("BOTTOMRIGHT", region, "BOTTOMRIGHT", grow, -grow)
+    panel.Click:Show()
+end
+
+local function placeBar(y, width, fraction)
+    panel.BarBG:ClearAllPoints()
+    panel.BarBG:SetPoint("TOPLEFT", panel, "TOPLEFT", CARD_PAD, -y)
+    panel.BarBG:SetSize(width, 6)
+    panel.BarBG:Show()
+    panel.BarFill:ClearAllPoints()
+    panel.BarFill:SetPoint("TOPLEFT", panel.BarBG, "TOPLEFT", 0, 0)
+    panel.BarFill:SetSize(max(1, width * fraction), 6)
+    panel.BarFill:SetShown(fraction > 0)
+end
+
+-- Ek hedef satırlarını (varsa) verilen yere koyar; kullanılan yüksekliği döndürür.
+local function placeExtras(ctx, x, y, width, justify)
+    if #ctx.extras == 0 then panel.Extra:Hide(); return 0 end
+    setText(panel.Extra, width, justify, true)
+    panel.Extra:SetPoint("TOPLEFT", panel, "TOPLEFT", x, -y)
+    panel.Extra:SetText(table.concat(ctx.extras, "\n"))
+    return panel.Extra:GetStringHeight() + 4
+end
+
+local LAYOUTS = {}
+
+-- Dikey "aranıyor" afişi
+LAYOUTS.poster = function(ctx)
+    local width = 180
+    local inner = width - CARD_PAD * 2
+    panel:SetWidth(width)
+    local y = CARD_PAD
+    panel.Verb:SetPoint("TOP", panel, "TOP", 0, -y)
+    panel.Verb:SetText(ctx.verb)
+    panel.Verb:Show()
+    y = y + panel.Verb:GetStringHeight() + 3
+    setText(panel.Name, inner, "CENTER", true)
+    panel.Name:SetPoint("TOP", panel, "TOP", 0, -y)
+    panel.Name:SetText(ctx.name)
+    y = y + panel.Name:GetStringHeight() + 8
+
+    local stageH = ctx.stageHeight
+    panel.Stage:ClearAllPoints()
+    panel.Stage:SetPoint("TOPLEFT", panel, "TOPLEFT", CARD_PAD, -y)
+    panel.Stage:SetSize(inner, stageH)
+    panel.Stage:Show()
+    if placeModel(ctx.visual, ctx.c, panel.Stage, 36, -2, -2, 2) then
+        placeIcon(ctx.icon, 30, "TOPLEFT", panel.Stage, "TOPLEFT", 5, -5)
+    else
+        placeIcon(ctx.icon, 48, "CENTER", panel.Stage, "CENTER", 0, 0)
+    end
+    placeClick(panel.Stage)
+    y = y + stageH + 6
+
+    if ctx.visual.npcName then
+        setText(panel.Target, inner, "CENTER", false)
+        panel.Target:SetPoint("TOP", panel, "TOP", 0, -y)
+        panel.Target:SetText(ctx.visual.npcName)
+        y = y + panel.Target:GetStringHeight() + 2
+    else
+        panel.Target:Hide()
+    end
+    setText(panel.Quest, inner, "CENTER", false)
+    panel.Quest:SetPoint("TOP", panel, "TOP", 0, -y)
+    panel.Quest:SetText(ctx.quest.title)
+    y = y + panel.Quest:GetStringHeight() + 4
+    panel.Count:ClearAllPoints()
+    panel.Count:SetPoint("TOP", panel, "TOP", 0, -y)
+    panel.Count:Show()
+    y = y + panel.Count:GetStringHeight() + 4
+    y = y + placeExtras(ctx, CARD_PAD, y, inner, "CENTER")
+    panel:SetHeight(y + CARD_PAD - 4)
+end
+
+-- Yatay geniş kart: solda model, sağda metinler
+LAYOUTS.wide = function(ctx)
+    local width, stageW = 300, 104
+    panel:SetWidth(width)
+    local stageH = max(76, ctx.stageHeight)
+    panel.Stage:ClearAllPoints()
+    panel.Stage:SetPoint("TOPLEFT", panel, "TOPLEFT", CARD_PAD, -CARD_PAD)
+    panel.Stage:SetSize(stageW, stageH)
+    panel.Stage:Show()
+    if placeModel(ctx.visual, ctx.c, panel.Stage, 2, -2, -2, 2) then
+        placeIcon(ctx.icon, 26, "TOPLEFT", panel.Stage, "TOPLEFT", 5, -5)
+    else
+        placeIcon(ctx.icon, 44, "CENTER", panel.Stage, "CENTER", 0, 0)
+    end
+
+    placeClick(panel.Stage)
+    local x0 = CARD_PAD + stageW + 10
+    local colW = width - x0 - CARD_PAD
+    local y = CARD_PAD
+    panel.Verb:SetPoint("TOPLEFT", panel, "TOPLEFT", x0, -y)
+    panel.Verb:SetText(ctx.verb)
+    panel.Verb:Show()
+    y = y + panel.Verb:GetStringHeight() + 3
+    setText(panel.Name, colW, "LEFT", true)
+    panel.Name:SetPoint("TOPLEFT", panel, "TOPLEFT", x0, -y)
+    panel.Name:SetText(ctx.name)
+    y = y + panel.Name:GetStringHeight() + 6
+    if ctx.visual.npcName then
+        setText(panel.Target, colW, "LEFT", false)
+        panel.Target:SetPoint("TOPLEFT", panel, "TOPLEFT", x0, -y)
+        panel.Target:SetText(ctx.visual.npcName)
+        y = y + panel.Target:GetStringHeight() + 2
+    else
+        panel.Target:Hide()
+    end
+    setText(panel.Quest, colW, "LEFT", false)
+    panel.Quest:SetPoint("TOPLEFT", panel, "TOPLEFT", x0, -y)
+    panel.Quest:SetText(ctx.quest.title)
+    y = y + panel.Quest:GetStringHeight() + 4
+    panel.Count:ClearAllPoints()
+    panel.Count:SetPoint("TOPLEFT", panel, "TOPLEFT", x0, -y)
+    panel.Count:Show()
+    y = y + panel.Count:GetStringHeight()
+    y = max(y, CARD_PAD + stageH) + 6
+    y = y + placeExtras(ctx, CARD_PAD, y, width - CARD_PAD * 2, "LEFT")
+    panel:SetHeight(y + CARD_PAD - 6)
+end
+
+-- Kompakt: simge + ad + sayaç + ilerleme çubuğu
+LAYOUTS.compact = function(ctx)
+    local width = 240
+    panel:SetWidth(width)
+    if panel.Model then panel.Model:Hide(); panel.qsNpc = nil end
+    placeIcon(ctx.icon, 36, "TOPLEFT", panel, "TOPLEFT", CARD_PAD, -CARD_PAD)
+    placeClick(panel.Icon, 2)
+    local x0 = CARD_PAD + 36 + 8
+    panel.Verb:SetPoint("TOPLEFT", panel, "TOPLEFT", x0, -CARD_PAD)
+    panel.Verb:SetText(ctx.verb)
+    panel.Verb:Show()
+    panel.Count:ClearAllPoints()
+    panel.Count:SetPoint("TOPRIGHT", panel, "TOPRIGHT", -CARD_PAD, -CARD_PAD)
+    panel.Count:Show()
+    local nameW = width - x0 - CARD_PAD - panel.Count:GetStringWidth() - 6
+    setText(panel.Name, nameW, "LEFT", false)
+    panel.Name:SetPoint("TOPLEFT", panel.Verb, "BOTTOMLEFT", 0, -2)
+    panel.Name:SetText(ctx.name)
+    panel.Target:Hide()
+    panel.Quest:Hide()
+    local y = CARD_PAD + 36 + 8
+    placeBar(y, width - CARD_PAD * 2, ctx.fraction)
+    y = y + 6 + 6
+    y = y + placeExtras(ctx, CARD_PAD, y, width - CARD_PAD * 2, "LEFT")
+    panel:SetHeight(y + CARD_PAD - 6)
+end
+
+-- Minimal: tek satır ad + sayaç ve ince çubuk
+LAYOUTS.minimal = function(ctx)
+    local width = 210
+    panel:SetWidth(width)
+    if panel.Model then panel.Model:Hide(); panel.qsNpc = nil end
+    panel.Verb:Hide()
+    panel.Target:Hide()
+    panel.Quest:Hide()
+    placeClick(panel) -- minimal kartta tüm kart tıklanabilir
+    panel.Count:ClearAllPoints()
+    panel.Count:SetPoint("TOPRIGHT", panel, "TOPRIGHT", -CARD_PAD, -CARD_PAD + 2)
+    panel.Count:Show()
+    setText(panel.Name, width - CARD_PAD * 2 - panel.Count:GetStringWidth() - 6, "LEFT", false)
+    panel.Name:SetPoint("TOPLEFT", panel, "TOPLEFT", CARD_PAD, -CARD_PAD)
+    panel.Name:SetText(ctx.name)
+    local y = CARD_PAD + max(panel.Name:GetStringHeight(), panel.Count:GetStringHeight()) + 5
+    placeBar(y, width - CARD_PAD * 2, ctx.fraction)
+    y = y + 6 + 4
+    y = y + placeExtras(ctx, CARD_PAD, y, width - CARD_PAD * 2, "LEFT")
+    panel:SetHeight(y + CARD_PAD - 4)
+end
+Tracker.CardLayouts = { "poster", "wide", "compact", "minimal" }
+
+local function showObjectivePanel(quest)
+    if not panel then buildPanel() end
+    local c = cfg()
+    local theme = applyTheme(c and c.cardTheme)
     local rpg = QS.db.settings.rpgMode == true
-    GameTooltip:SetOwner(line, "ANCHOR_LEFT")
-    GameTooltip:SetText(quest.title, difficultyColor(quest.difficulty))
-    if quest.zone then GameTooltip:AddLine(quest.zone, 0.75, 0.75, 0.75) end
 
-    local summary = questSummary(quest.id)
-    if summary then GameTooltip:AddLine(summary, 1, 1, 1, true) end
-
+    -- Öncelikli hedef: ilk bitmemiş, yoksa ilk
+    local primary
     for _, objective in ipairs(quest.objectives) do
-        local text = objective.text
-        if objective.total and not rpg then text = format("%s %d/%d", text, objective.current, objective.total) end
-        if objective.finished then
-            GameTooltip:AddLine("- " .. text, 0.4, 0.9, 0.4)
-        else
-            GameTooltip:AddLine("- " .. text, 0.9, 0.9, 0.9)
-        end
+        if not objective.finished then primary = objective break end
     end
-    if quest.ready then GameTooltip:AddLine(L["Teslime hazır"], 0.25, 1, 0.25) end
+    primary = primary or quest.objectives[1]
+    local visual = objectiveVisual(quest)
+    local otype = primary and primary.type or "item"
 
-    local rewards = getRewards(quest.id)
-    if rewards.xp > 0 or rewards.money > 0 or #rewards.items > 0 then
-        GameTooltip:AddLine(" ")
-        GameTooltip:AddLine(L["Ödüller:"], 1, 0.82, 0)
-        if rewards.xp > 0 and not rpg then GameTooltip:AddLine(format(L["Deneyim: %d XP"], rewards.xp), 0.75, 0.6, 1) end
-        if rewards.money > 0 and GetCoinTextureString then
-            GameTooltip:AddLine(L["Altın:"] .. " " .. GetCoinTextureString(rewards.money), 1, 1, 1)
-        end
-        for _, item in ipairs(rewards.items) do
-            GameTooltip:AddLine((item.count and item.count > 1) and format("%s x%d", item.name, item.count) or item.name, 1, 1, 1)
-        end
+    local name = primary and stripCount(primary.text) or quest.title
+    if name == "" then name = quest.title end
+
+    -- Sayaç metni ve rengi
+    local countText, countColor = "", theme.ink
+    if quest.ready then
+        countText, countColor = L["Teslime hazır"], theme.done
+    elseif primary and primary.total and not rpg then
+        countText = format("%d/%d", primary.current, primary.total)
+    elseif primary and primary.finished then
+        countText, countColor = "1/1", theme.done
+    elseif not rpg then
+        countText = "0/1"
     end
+    panel.Count:SetText(countText)
+    panel.Count:SetTextColor(unpack(countColor))
 
-    local members = partyMembers(quest.id)
-    if #members > 0 then
-        GameTooltip:AddLine(" ")
-        GameTooltip:AddLine(L["Parti ilerlemesi:"], 0.55, 0.75, 1)
-        for _, member in ipairs(members) do
-            local status = member.known and (member.ready and L["hazır"] or (rpg and "" or (member.pct .. "%"))) or ""
-            GameTooltip:AddDoubleLine(member.name, status, 1, 1, 1, 0.55, 0.75, 1)
-        end
+    local fraction = 0
+    if quest.ready or (primary and primary.finished) then
+        fraction = 1
+    elseif primary and primary.progress then
+        fraction = primary.progress
     end
 
-    GameTooltip:AddLine(" ")
-    GameTooltip:AddLine(L["Sol tık: haritada göster"], 0.6, 0.8, 1)
-    GameTooltip:AddLine(L["Shift+Tık: takibi bırak"], 0.6, 0.8, 1)
-    GameTooltip:AddLine(L["Sağ tık: menü"], 0.6, 0.8, 1)
-    GameTooltip:Show()
+    local extras = {}
+    if not quest.ready then
+        for _, objective in ipairs(quest.objectives) do
+            if objective ~= primary then
+                local text = objective.text
+                if objective.total and not rpg then text = format("%s %d/%d", text, objective.current, objective.total) end
+                extras[#extras + 1] = (objective.finished and hex(theme.done[1], theme.done[2], theme.done[3]) or "") .. "- " .. text .. (objective.finished and "|r" or "")
+            end
+        end
+    end
+
+    -- Her yerleşim kullanacağı parçaları kendisi gösterir
+    panel.qsQuest = quest
+    panel.Stage:Hide(); panel.Icon:Hide(); panel.IconBack:Hide()
+    panel.BarBG:Hide(); panel.BarFill:Hide(); panel.Click:Hide()
+    for _, region in ipairs({ panel.Verb, panel.Name, panel.Target, panel.Quest, panel.Count, panel.Extra }) do
+        region:ClearAllPoints()
+    end
+
+    local layout = LAYOUTS[c and c.cardLayout] or LAYOUTS.poster
+    layout({
+        quest = quest, primary = primary, visual = visual, theme = theme, c = c,
+        verb = L[VERBS[otype] or "GÖREV"], name = name, fraction = fraction, extras = extras,
+        icon = visual.icon or quest.itemTex or FALLBACK_ICONS[otype] or FALLBACK_ICONS.item,
+        stageHeight = c and c.cardStage or 92,
+    })
+
+    -- Takipçiye yapışır: ekranın sağ yarısındaysa soluna, sol yarısındaysa sağına
+    local ratio = frame:GetEffectiveScale() / UIParent:GetEffectiveScale()
+    local centerX = (frame:GetCenter() or 0) * ratio
+    panel:SetScale(frame:GetScale() * (c and c.cardScale or 1))
+    panel:SetAlpha(frame:GetAlpha())
+    panel:ClearAllPoints()
+    local side = c and c.cardSide or "auto"
+    if side == "auto" then side = (centerX > UIParent:GetWidth() / 2) and "left" or "right" end
+    if side == "left" then
+        panel:SetPoint("TOPRIGHT", frame, "TOPLEFT", -4, 0)
+    else
+        panel:SetPoint("TOPLEFT", frame, "TOPRIGHT", 4, 0)
+    end
+    panel:Show()
+end
+
+-- Aktif (süper-izlenen) görevin hedef kartını sabit olarak gösterir/gizler.
+local function updateObjectiveCard()
+    local active
+    for _, quest in ipairs(model.quests) do
+        if quest.super then active = quest break end
+    end
+    -- Oyun yeni açıldığında odaklanmış görev olmayabilir: izlenen ilk göreve (yoksa listedeki ilk göreve) dön
+    if not active then
+        for _, quest in ipairs(model.quests) do
+            if quest.watched then active = quest break end
+        end
+        active = active or model.quests[1]
+    end
+    local c = cfg()
+    if not (active and frame and Tracker.enabled and frame:IsShown() and not frame.qsSavedHeight
+        and c and c.objectiveCard ~= false) then
+        hideObjectivePanel()
+        return
+    end
+    showObjectivePanel(active)
 end
 
 local function createPinButton(line)
@@ -778,10 +1262,6 @@ local function acquire(kind)
             line.Check:SetTexture("Interface\\RaidFrame\\ReadyCheck-Ready")
         end
         line:SetScript("OnClick", onLineClick)
-        if kind == "title" then
-            line:SetScript("OnEnter", onTitleEnter)
-            line:SetScript("OnLeave", function() GameTooltip:Hide() end)
-        end
         pool[used[kind]] = line
     end
     line.qsKind, line.qsQuest, line.qsZone = kind, nil, nil
@@ -1153,6 +1633,7 @@ function Tracker:Render()
         end
     end
     scroll:SetContentHeight(y)
+    updateObjectiveCard()
 end
 
 ---------------------------------------------------------------------------
@@ -1337,7 +1818,10 @@ local function build()
     frame = UI.CreateThemedWindow("QuestScopeTrackerFrame", "QuestScope", c.width, c.height,
         { resizable = true, minWidth = MIN_WIDTH, minHeight = MIN_HEIGHT })
     frame:SetFrameStrata("MEDIUM")
-    frame.OnMoved = savePosition
+    frame.OnMoved = function(self)
+        savePosition(self)
+        updateObjectiveCard() -- sağ/sol yapışma tarafı yeni konuma göre güncellenir
+    end
     frame.OnResized = function()
         saveSize()
         Tracker:Render()
@@ -1401,6 +1885,8 @@ local function build()
     layoutBody()
     applyLock()
     frame:HookScript("OnSizeChanged", function() Tracker:ScheduleRender() end)
+    frame:HookScript("OnHide", hideObjectivePanel)
+    frame:HookScript("OnShow", function() Tracker:ScheduleRender() end)
     frame:Hide()
 end
 
