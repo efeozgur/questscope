@@ -434,17 +434,21 @@ local function build()
     portrait:SetSize(34, 34)
     portrait:SetPoint("CENTER", medal, "TOPLEFT", 66 * 0.292, -66 * 0.274)
     if SetPortraitToTexture then
-        pcall(SetPortraitToTexture, portrait, "Interface\Icons\INV_Misc_Book_09")
+        pcall(SetPortraitToTexture, portrait, "Interface\\Icons\\INV_Misc_Book_09")
     else
-        portrait:SetTexture("Interface\Icons\INV_Misc_Book_09")
+        portrait:SetTexture("Interface\\Icons\\INV_Misc_Book_09")
     end
     local ring = medal:CreateTexture(nil, "OVERLAY")
     ring:SetAllPoints()
-    ring:SetTexture("Interface\Minimap\MiniMap-TrackingBorder")
+    ring:SetTexture("Interface\\Minimap\\MiniMap-TrackingBorder")
 
     titleText = frame:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
     titleText:SetPoint("CENTER", header, "CENTER", 0, 0)
     titleText:SetTextColor(1, 0.82, 0)
+
+    local brandBadge = frame:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+    brandBadge:SetPoint("LEFT", medal, "RIGHT", 6, 0)
+    brandBadge:SetText(QS.Brand and QS.Brand:Badge() or "")
 
     local ok, close = pcall(CreateFrame, "Button", nil, frame, "UIPanelCloseButton")
     if not (ok and close) then close = CreateFrame("Button", nil, frame, "QuestScopeCloseButtonTemplate") end
@@ -457,8 +461,8 @@ local function build()
     infoButton = CreateFrame("Button", nil, frame)
     infoButton:SetSize(20, 20)
     infoButton:SetPoint("RIGHT", close, "LEFT", -4, 0)
-    infoButton:SetNormalTexture("Interface\Common\help-i")
-    infoButton:SetHighlightTexture("Interface\Common\help-i", "ADD")
+    infoButton:SetNormalTexture("Interface\\Common\\help-i")
+    infoButton:SetHighlightTexture("Interface\\Common\\help-i", "ADD")
     infoButton:SetScript("OnEnter", function(self)
         GameTooltip:SetOwner(self, "ANCHOR_BOTTOM")
         GameTooltip:SetText(self.qsTitle or "", 1, 0.82, 0)

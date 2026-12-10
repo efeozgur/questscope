@@ -8,7 +8,8 @@ Proje: WoW Classic "Forever" (Interface 16001, Lua 5.1) eklentisi. Kullanıcı T
 - Yerelleştirme: Türkçe kaynak metinler anahtardır. Yeni metinler `Locales/enUS.lua` ve `Locales/trTR.lua` içine eklenir; eksik anahtar anahtarın kendisine düşer.
 - Lua yorumlayıcısı yok. `pip`/`npm install` kullanıcı izin sistemi tarafından reddediliyor. Kod elle gözden geçirilir; oyunda doğrulama kullanıcıdan istenir (`/reload`, `/console scriptErrors 1`).
 - Ortam tuzakları: bash heredoc ters eğik çizgileri yutar (yolları `Interface\\Icons` gibi yazarken Python betiğini **Write aracıyla** dosyaya yaz ya da `chr(92)` kullan). Dosyalar CRLF/LF karışık: Python'da `newline=''` ile oku, satır sonunu algıla.
-- Global CLAUDE.md: her WoW eklentisinde OzgurX markası hatırlatılır. **Hâlâ eklenmedi, kullanıcı henüz onaylamadı.** Eklenecekler: `C:\Users\ahmet\Desktop\QuestLineage\Brand.lua`, `Media/ozgurx.tga`, TOC'ta `## Title: |cff8b7cf6[OX]|r QuestScope`, `## Author: OzgurX`, `## X-Brand: OzgurX`, ana pencere başlığında rozet, ayarlar altında imza. Her yanıtın sonunda kısa hatırlatma yapılıyor.
+- **OzgurX markası eklendi (kullanıcı onayladı).** `Core/Brand.lua` (`QS.Brand:Badge()/Signature()`), TOC'ta `Title: |cff8b7cf6[OX]|r QuestScope`, `Author/X-Brand: OzgurX`, Hub başlığında `[OX]` rozeti, Ayarlar sol altında imza. **Logo görseli yok:** evdeki `C:\Users\ahmet\Desktop\QuestLineage\Brand.lua` ve `Media/ozgurx.tga` dosyaları iş bilgisayarında yoktu, rozet metin tabanlı. Evde `Media/ozgurx.tga` varsa rozet görsele çevrilebilir.
+- İş bilgisayarında `luaparse` (npm) çalışıyor; denetim betikleri scratchpad'de (`audit.js`, `toccheck.js`), repoda yok. Evde de kurulabiliyorsa `npm i luaparse` ile sözdizimi/global sızıntı denetimi yapılabilir.
 
 ## Mimari (kısa)
 - `QS.Events`, `QS.Runner` (CoroutineRunner, FIFO kuyruk; görev başına `budget` seçeneği eklendi, varsayılan 0,45 ms; büyük dizinlere 3–5 ms), `QS.QuestieAdapter`, `QS.ChainDB`, `QS.ZoneIndex`, `QS.ZoneStats`, `QS.QuestPoints`, `QS.Geo`, modüller (WaypointArrow, Chronicle, Atlas, MapCanvas, NpcFinder…).
@@ -28,20 +29,32 @@ Proje: WoW Classic "Forever" (Interface 16001, Lua 5.1) eklentisi. Kullanıcı T
 8. **Chronicle, Hub Rehber sekmesine gömüldü** (`Chronicle:BuildPage`, `buildWindow(host)`, `embedded` bayrağı, renkler parşömene uyarlandı). `/qs chronicle` artık Hub'ı Rehber'de açıyor/kapatıyor. `Hub:GetActiveTab()` eklendi.
 9. `ZoneStats` NPC kartlarına `avail`/`ready` sayaçları eklendi.
 
+## İş bilgisayarı oturumu (evden sonra)
+1. **Frames.xml hatası:** `enableMouseWheel` XML özniteliği tanınmıyordu; kaldırıldı, tekerlek `scrollSetup` içinde `EnableMouseWheel(true)` ile Lua'dan açılıyor.
+2. **Dokü yolu hatası:** `MainHub.lua`, `AtlasView.lua`, `Components.lua` içinde 9 satırda tek ters eğik çizgi (`"Interface\Icons\..."`) vardı; Lua 5.1 bunu yutar, yol bozulur. `\\` yapıldı (madalyon portresi/halka, bilgi düğmesi, arama simgesi/temizle, kaydırıcı tutamacı). Yeni dosya yazarken dikkat: Windows araçlarıyla yazarken yollar her zaman `\\`.
+3. **OzgurX markası** eklendi (yukarıya bak).
+4. **Tracker (Modules/Tracker.lua) tasarımı, "Klasik Blizzard" yönü:**
+   - Pencere: kalın DialogBox yerine ince altın tooltip çerçevesi. `Components.lua` panel rolü artık pencere başına `frame.qsWindowSpec(theme)` ve `frame.qsMetrics` geçersiz kılmayı destekliyor (yalnızca blizzard temasında).
+   - Bölge başlığı: klasik `UI-PlusButton/MinusButton` simgesi, altın `UI-QuestLogTitleHighlight` hover vurgusu; başlık/satır fontu `GameFontNormal`; ilerleme çubuklarına Tooltip-Border kenarlığı; alt bant altın çizgili, kısayol bandı **yalnızca oyun kolu bağlıyken** (`C_GamePad.IsEnabled`) görünür; başlık sayacı altın (≥%90 dolu kırmızı).
+   - Kullanıcı ilk sürümü "karmaşık, yeni oyuncu anlamaz" buldu. **Varsayılan görünüm sadeleştirildi.** Varsayılan: bölge başlığı + görevler (zorluk renkli) + hedefler (+ sayılabilirlerde bar) + hazırsa yeşil "Teslim:" satırı. Satırdaki harita simgesi kaldırıldı.
+   - `showDetails` ayarı (varsayılan **kapalı**, filtre menüsünde "Ayrıntıları göster (yüzde, teslim NPC'si, ödüller)"): görev yüzdesi + ince ilerleme şeridi, bölge `hazır/toplam` sayacı + ölçer, soluk teslim NPC'si satırı, ödül satırı (XP/altın/eşya). Hedeflerde madde işareti/onay işareti.
+   - Doğrulanmadı. Kullanıcı hâlâ tasarımdan memnun olmayabilir; ekran görüntüsü isteyip somut şikâyete göre düzelt.
+
 ## Yapılmayanlar / bilinen eksikler
 - **Hiçbir şey oyunda doğrulanmadı** (yorumlayıcı yok). Kullanıcı Bölge, NPC, Zincirler sayfalarını görüp geri bildirim verdi; **Rehber (Chronicle gömülü) henüz görülmedi** – ilk iş bunun çalıştığını doğrula.
 - Rehber sayfasında ilerleme çubuğu (`CreateAnimatedProgressBar`) ve kaydırma çubuğu koyu temalı kalıyor; parşömene uydurulabilir.
 - Üstteki Hub arama kutusu koyu stilde (Bölge'de gizli, NPC/Zincirler'de görünür).
 - Sol listenin sağ altındaki gri kare düğmeler (kaydırma çubuğu okları) parşömende koyu duruyor.
 - `Explored: %` ve harita alan daireleri yok (veri yok). Rehber dışındaki sekmelerde koyu çerçeve devam ediyor.
-- OzgurX markası eksik (yukarıya bak).
+- OzgurX logo görseli (`Media/ozgurx.tga`) yok; rozet metin.
+- Takipçi tasarımı oyunda doğrulanmadı; hover/`+/-` dokularının Classic'te var olup olmadığı belirsiz.
 - Eski bağımsız Chronicle penceresi kodu geri dönüş olarak duruyor; ölü kod temizlenebilir.
 - Kullanıcı bölgeyle ilgili açık sorun söylemedi; QuestonForever bazı karakterlerde kapalı (Atlas'taki "New in Forever" bölümü ona bağlı).
 
 ## Sonraki adımlar (öneri sırası)
 1. Rehber sekmesini oyunda doğrulat; hata varsa düzelt.
 2. Kalan parşömen/koyu tutarsızlıkları (arama kutusu, ilerleme çubuğu, kaydırma okları).
-3. OzgurX markası için onay iste ve ekle.
+3. Takipçi tasarımını oyunda gör, kullanıcının somut şikâyetine göre düzelt (ekran görüntüsü iste). Evdeki `ozgurx.tga` ile rozeti görsele çevir.
 4. QuestScope ile QuestonForever'ın örtüşen parçalarını (Chains, ok, NPC) karşılaştırma önerisi bekliyor (kullanıcı seçim yapmadı).
 5. Gerekirse kalıcı dizin önbelleği.
 

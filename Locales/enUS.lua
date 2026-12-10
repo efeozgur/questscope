@@ -429,6 +429,8 @@ QS:RegisterLocale("enUS", {
     ["Oyun kolu desteği"] = "Controller support",
     ["Pencere açıkken GamePad imleci"] = "GamePad cursor while a window is open",
     ["Posta"] = "Mail",
+    ["OzgurX tarafından geliştirildi"] = "Developed by OzgurX",
+    ["Ayrıntıları göster (yüzde, teslim NPC'si, ödüller)"] = "Show details (percent, turn-in NPC, rewards)",
     ["Profil"] = "Profile",
     ["Profil & Yardım"] = "Profile & Help",
     ["Rehberi tekrar oynat"] = "Replay the guide",

@@ -451,8 +451,11 @@ local function build()
     end
 
     local footer = UI:CreateFontString(body, "QuestScope v" .. QS.version .. "  -  /qs help", "muted", "GameFontDisableSmall")
-    footer:SetPoint("BOTTOMLEFT", body, "BOTTOMLEFT", 2, 2)
+    footer:SetPoint("BOTTOMLEFT", body, "BOTTOMLEFT", 2, 14)
     footer:SetWidth(TAB_WIDTH)
+    local signature = UI:CreateFontString(body, (QS.Brand and QS.Brand:Badge() or "") .. " " .. L["OzgurX tarafından geliştirildi"], "muted", "GameFontDisableSmall")
+    signature:SetPoint("BOTTOMLEFT", body, "BOTTOMLEFT", 2, 2)
+    signature:SetWidth(TAB_WIDTH)
 
     -- Sağ: sayfalar
     for _, def in ipairs(TAB_DEFS) do

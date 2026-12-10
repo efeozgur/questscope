@@ -462,12 +462,12 @@ end
 ---------------------------------------------------------------------------
 -- Satır havuzları
 ---------------------------------------------------------------------------
-local frame, scroll, content, searchBox, legend, legendBand, lockButton, filterButton, gearButton
+local frame, scroll, content, searchBox, legend, legendBand, legendLine, lockButton, filterButton, gearButton
 local pools = { header = {}, title = {}, objective = {}, note = {} }
 local used = { header = 0, title = 0, objective = 0, note = 0 }
 local FONTS = {
     header = { "GameFontNormal", "title" },
-    title = { "GameFontHighlight", "body" },
+    title = { "GameFontNormal", "body" },
     objective = { "GameFontHighlightSmall", "body" },
     note = { "GameFontNormalSmall", "muted" },
 }
@@ -612,11 +612,56 @@ local function acquire(kind)
             line.Strip:SetTexture("Interface\\QuestFrame\\UI-QuestTitleHighlight")
             line.Strip:SetBlendMode("ADD")
             line.Strip:SetVertexColor(1, 0.82, 0.25, 0.4)
+            line.Toggle = line:CreateTexture(nil, "OVERLAY")
+            line.Toggle:SetSize(14, 14)
+            line.Toggle:SetPoint("TOPLEFT", line, "TOPLEFT", 4, -2)
+            line.Right = line:CreateFontString(nil, "ARTWORK", "GameFontNormalSmall")
+            line.Right:SetJustifyH("RIGHT")
+            line.Right:SetPoint("TOPRIGHT", line, "TOPRIGHT", -4, -3)
+            UI:StyleText(line.Right, "muted")
+            line.MeterBg = line:CreateTexture(nil, "ARTWORK")
+            line.MeterBg:SetColorTexture(1, 1, 1, 0.12)
+            line.MeterBg:SetHeight(2)
+            line.MeterBg:SetPoint("BOTTOMLEFT", line, "BOTTOMLEFT", 4, 1)
+            line.MeterBg:SetPoint("BOTTOMRIGHT", line, "BOTTOMRIGHT", -4, 1)
+            line.Meter = line:CreateTexture(nil, "OVERLAY")
+            line.Meter:SetColorTexture(0.25, 1, 0.25, 0.9)
+            line.Meter:SetHeight(2)
+            line.Meter:SetPoint("BOTTOMLEFT", line, "BOTTOMLEFT", 4, 1)
         elseif kind == "title" then
             line.Pin = createPinButton(line)
             line.Check = line:CreateTexture(nil, "OVERLAY")
             line.Check:SetSize(14, 14)
             line.Check:SetTexture("Interface\\RaidFrame\\ReadyCheck-Ready")
+            line.Percent = line:CreateFontString(nil, "ARTWORK", "GameFontNormalSmall")
+            line.Percent:SetJustifyH("RIGHT")
+            line.Percent:SetWidth(28)
+            line.Accent = line:CreateTexture(nil, "ARTWORK")
+            line.Accent:SetColorTexture(1, 0.82, 0, 0.9)
+            line.Accent:SetWidth(2)
+            line.Accent:SetPoint("TOPLEFT", line, "TOPLEFT", 0, -1)
+            line.Accent:SetPoint("BOTTOMLEFT", line, "BOTTOMLEFT", 0, 1)
+            line.Sep = line:CreateTexture(nil, "ARTWORK")
+            line.Sep:SetColorTexture(1, 1, 1, 0.08)
+            line.Sep:SetHeight(1)
+            line.QBg = line:CreateTexture(nil, "ARTWORK")
+            line.QBg:SetColorTexture(1, 1, 1, 0.12)
+            line.QBg:SetHeight(2)
+            line.QFill = line:CreateTexture(nil, "OVERLAY")
+            line.QFill:SetHeight(2)
+        elseif kind == "objective" then
+            line.Mark = line:CreateTexture(nil, "ARTWORK")
+            line.Mark:SetSize(4, 4)
+            line.Mark:SetColorTexture(0.95, 0.8, 0.3, 0.9)
+            line.MarkCheck = line:CreateTexture(nil, "ARTWORK")
+            line.MarkCheck:SetSize(11, 11)
+            line.MarkCheck:SetTexture("Interface\\RaidFrame\\ReadyCheck-Ready")
+        end
+        if kind == "header" or kind == "title" then
+            -- Klasik görev günlüğü vurgusu: fare üzerindeyken altın parlama
+            line:SetHighlightTexture("Interface\\QuestFrame\\UI-QuestLogTitleHighlight", "ADD")
+            local highlight = line:GetHighlightTexture()
+            if highlight then highlight:SetVertexColor(1, 0.82, 0.3, kind == "header" and 0.45 or 0.3) end
         end
         line:SetScript("OnClick", onLineClick)
         if kind == "title" then
@@ -629,6 +674,9 @@ local function acquire(kind)
     line.Bg:Hide()
     if line.Bar then line.Bar:Hide() end
     if line.Check then line.Check:Hide() end
+    for _, key in ipairs({ "Toggle", "Right", "MeterBg", "Meter", "Percent", "Accent", "Sep", "QBg", "QFill", "Mark", "MarkCheck" }) do
+        if line[key] then line[key]:Hide() end
+    end
     if line.Strip then line.Strip:SetShown(not UI:GetStyle().minimalist) end
     line:Show()
     return line
@@ -670,8 +718,30 @@ local function progressColor(fraction)
     return (1 - fraction) * 2, 1, 0
 end
 
--- Başlık satırı: seviye/etiket + renkli başlık, harita/odak ikonu, eşya ikonu, onay işareti
-local function renderTitle(quest, y, indent, textWidth, rpg)
+local rewardCache = {}
+
+-- Ödül özeti: XP, altın ve ilk iki eşya (veri gelene kadar önbelleğe alınmaz)
+local function rewardLine(questID, rpg)
+    local rewards = rewardCache[questID]
+    if not rewards then
+        rewards = getRewards(questID)
+        if rewards.xp > 0 or rewards.money > 0 or #rewards.items > 0 then rewardCache[questID] = rewards end
+    end
+    local parts = {}
+    if rewards.xp > 0 and not rpg then parts[#parts + 1] = format("|cffbf99ff%d XP|r", rewards.xp) end
+    if rewards.money > 0 and GetCoinTextureString then parts[#parts + 1] = GetCoinTextureString(rewards.money) end
+    for index = 1, min(2, #rewards.items) do
+        local item = rewards.items[index]
+        parts[#parts + 1] = (item.count and item.count > 1) and format("%s x%d", item.name, item.count) or item.name
+    end
+    if #rewards.items > 2 then parts[#parts + 1] = format("+%d", #rewards.items - 2) end
+    if #parts == 0 then return nil end
+    return table.concat(parts, "  |cff808080•|r  ")
+end
+
+-- Başlık satırı: seviye/etiket + renkli başlık, harita/odak ikonu, eşya ikonu, onay işareti,
+-- yüzde, görev ilerleme şeridi, odak vurgusu ve görevler arası ayraç
+local function renderTitle(quest, y, indent, textWidth, rpg, first, details)
     local line = acquire("title")
     line.qsQuest = quest
     local tagText = ""
@@ -686,10 +756,8 @@ local function renderTitle(quest, y, indent, textWidth, rpg)
 
     -- Sağdaki simgeler (sağdan sola): odak ikonu, eşya, onay
     local right = 2
-    line.Pin:ClearAllPoints()
-    line.Pin:SetPoint("TOPRIGHT", line, "TOPRIGHT", -right, -1)
-    line.Pin:Show()
-    right = right + 18
+    -- Harita simgesi satırdan kaldırıldı: satıra tıklamak zaten haritada gösterir
+    line.Pin:Hide()
 
     if not InCombatLockdown() then
         local wantItem = quest.itemLink and (not quest.ready or quest.itemShowDone)
@@ -720,7 +788,41 @@ local function renderTitle(quest, y, indent, textWidth, rpg)
         right = right + 16
     end
 
-    return place(line, y, indent, textWidth, 0, right)
+    line.Accent:SetShown(quest.super)
+    if not first then
+        line.Sep:ClearAllPoints()
+        line.Sep:SetPoint("TOPLEFT", line, "TOPLEFT", max(0, indent - 6), 0)
+        line.Sep:SetPoint("TOPRIGHT", line, "TOPRIGHT", -4, 0)
+        line.Sep:Show()
+    end
+
+    local extra = 0
+    if details and not quest.ready and #quest.objectives > 0 then
+        local percent = overallPercent(quest)
+        local r, g, b = progressColor(percent / 100)
+        if not rpg then
+            line.Percent:ClearAllPoints()
+            line.Percent:SetPoint("TOPRIGHT", line, "TOPRIGHT", -right, -3)
+            line.Percent:SetText(percent .. "%")
+            line.Percent:SetTextColor(r, g, b)
+            line.Percent:Show()
+            right = right + 30
+        end
+        extra = 5
+        line.QBg:ClearAllPoints()
+        line.QBg:SetPoint("BOTTOMLEFT", line, "BOTTOMLEFT", indent, 1)
+        line.QBg:SetPoint("BOTTOMRIGHT", line, "BOTTOMRIGHT", -4, 1)
+        line.QBg:Show()
+        if percent > 0 then
+            line.QFill:ClearAllPoints()
+            line.QFill:SetPoint("BOTTOMLEFT", line, "BOTTOMLEFT", indent, 1)
+            line.QFill:SetWidth(max(1, (textWidth - indent - 4) * percent / 100))
+            line.QFill:SetColorTexture(r, g, b, 0.9)
+            line.QFill:Show()
+        end
+    end
+
+    return place(line, y, indent, textWidth, extra, right)
 end
 
 local function renderObjective(quest, index, objective, y, indent, textWidth)
@@ -732,6 +834,14 @@ local function renderObjective(quest, index, objective, y, indent, textWidth)
     else
         row.Text:SetTextColor(0.9, 0.9, 0.9)
     end
+    local mark = objective.finished and row.MarkCheck or row.Mark
+    mark:ClearAllPoints()
+    if objective.finished then
+        mark:SetPoint("TOPLEFT", row, "TOPLEFT", indent - 12, -3)
+    else
+        mark:SetPoint("TOPLEFT", row, "TOPLEFT", indent - 9, -6)
+    end
+    mark:Show()
 
     local hasBar = objective.progress ~= nil and not objective.finished
     local height
@@ -741,7 +851,21 @@ local function renderObjective(quest, index, objective, y, indent, textWidth)
         if not bar then
             bar = UI.CreateAnimatedProgressBar(row, 100, 12, "RIGHT")
             row.Bar = bar
+            -- Klasik Blizzard ince kenarlık
+            local border = CreateFrame("Frame", nil, bar)
+            border:SetAllPoints()
+            border:SetFrameLevel(bar:GetFrameLevel() + 2)
+            UI.SetBackdrop(border, {
+                backdrop = {
+                    edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border", edgeSize = 8,
+                    insets = { left = 2, right = 2, top = 2, bottom = 2 },
+                },
+                bg = { 0, 0, 0, 0 },
+                border = { 0.7, 0.6, 0.35, 1 },
+            })
+            bar.Border = border
         end
+        bar.Border:SetShown(not UI:GetStyle().minimalist)
         bar:ClearAllPoints()
         bar:SetPoint("BOTTOMLEFT", row, "BOTTOMLEFT", indent + 4, 2)
         bar:SetPoint("BOTTOMRIGHT", row, "BOTTOMRIGHT", -6, 2)
@@ -771,7 +895,8 @@ function Tracker:Render()
     for kind in pairs(used) do used[kind] = 0 end
 
     -- Başlık sayacı
-    frame:SetTitle(format("QuestScope  |cffb0b0b0%d/%d|r", model.count, model.max))
+    local full = model.max > 0 and model.count / model.max >= 0.9
+    frame:SetTitle(format("QuestScope  |cff%s%d/%d|r", full and "ff5050" or "ffd100", model.count, model.max))
 
     -- Filtre
     local visible = {}
@@ -814,6 +939,9 @@ function Tracker:Render()
     local textWidth = scroll:GetWidth() - 22
     if textWidth < 60 then textWidth = frame:GetWidth() - 60 end
 
+    -- Ayrıntılar (yüzde, ilerleme şeridi, sayaçlar, teslim NPC'si, ödüller) varsayılan olarak kapalı
+    local details = c.showDetails == true
+
     local y = 0
     if #groups == 0 then
         local line = acquire("note")
@@ -827,19 +955,36 @@ function Tracker:Render()
         if group.name then
             local line = acquire("header")
             line.qsZone = group.name
-            line.Text:SetText(format("%s %s (%d)", collapsed and "[+]" or "[-]", group.name, #group.quests))
+            line.Toggle:SetTexture(collapsed and "Interface\\Buttons\\UI-PlusButton-Up" or "Interface\\Buttons\\UI-MinusButton-Up")
+            line.Toggle:Show()
+            line.Text:SetText(format("%s |cff9d9d9d(%d)|r", group.name, #group.quests))
             if group.current then
                 line.Text:SetTextColor(1, 0.82, 0)
             else
                 line.Text:SetTextColor(0.78, 0.7, 0.4)
             end
-            y = y + place(line, y, 4, textWidth) + 2
+            -- Sağda hazır/toplam sayacı, altta tamamlanma oranı şeridi
+            local readyCount = 0
+            for _, quest in ipairs(group.quests) do
+                if quest.ready then readyCount = readyCount + 1 end
+            end
+            if details then
+                line.Right:SetText(format("%d/%d", readyCount, #group.quests))
+                if readyCount > 0 then line.Right:SetTextColor(0.25, 1, 0.25) else line.Right:SetTextColor(0.6, 0.6, 0.6) end
+                line.Right:Show()
+                line.MeterBg:Show()
+                if readyCount > 0 then
+                    line.Meter:SetWidth(max(1, (textWidth - 8) * readyCount / #group.quests))
+                    line.Meter:Show()
+                end
+            end
+            y = y + place(line, y, 22, textWidth, details and 3 or 0, details and 36 or 0) + 2
         end
 
         if not collapsed then
-            for _, quest in ipairs(group.quests) do
+            for questIndex, quest in ipairs(group.quests) do
                 local indent = group.name and 10 or 2
-                y = y + renderTitle(quest, y, indent, textWidth, rpg)
+                y = y + renderTitle(quest, y, indent, textWidth, rpg, questIndex == 1, details)
 
                 if quest.ready then
                     -- Tamamlandı: teslim NPC'si / bölgesi
@@ -857,6 +1002,25 @@ function Tracker:Render()
                     for index, objective in ipairs(quest.objectives) do
                         y = y + renderObjective(quest, index, objective, y, indent + 10, textWidth)
                     end
+                    -- Ayrıntı: teslim edilecek NPC ve bölge (soluk)
+                    local turnIn = details and turnInInfo(quest.id)
+                    if turnIn and turnIn.name then
+                        local note = acquire("note")
+                        note.qsQuest = quest
+                        note.Text:SetText(L["Teslim:"] .. " " .. turnIn.name .. (turnIn.zone and (" (" .. turnIn.zone .. ")") or ""))
+                        note.Text:SetTextColor(0.6, 0.6, 0.6)
+                        y = y + place(note, y, indent + 10, textWidth)
+                    end
+                end
+
+                -- Ayrıntı: ödül özeti (XP, altın, eşyalar)
+                local rewardText = details and rewardLine(quest.id, rpg)
+                if rewardText then
+                    local note = acquire("note")
+                    note.qsQuest = quest
+                    note.Text:SetText(rewardText)
+                    note.Text:SetTextColor(0.75, 0.75, 0.75)
+                    y = y + place(note, y, indent + 10, textWidth)
                 end
 
                 local party = partyLine(quest, rpg)
@@ -943,13 +1107,21 @@ local function layoutBody()
     searchBox:SetPoint("TOPRIGHT", body, "TOPRIGHT", -2, 0)
     scroll:ClearAllPoints()
     scroll:SetPoint("TOPLEFT", searchBox, "BOTTOMLEFT", 0, -4)
-    if c.showLegend then
+    -- Kısayol bandı yalnızca oyun kolu bağlıyken anlamlı; klavye/fare oyuncusuna gösterilmez
+    local padActive = false
+    if C_GamePad and C_GamePad.IsEnabled then
+        local ok, enabled = pcall(C_GamePad.IsEnabled)
+        padActive = ok and enabled and true or false
+    end
+    if c.showLegend and padActive then
         scroll:SetPoint("BOTTOMRIGHT", body, "BOTTOMRIGHT", 0, LEGEND_HEIGHT + 2)
         legendBand:Show()
+        legendLine:Show()
         legend:Show()
     else
         scroll:SetPoint("BOTTOMRIGHT", body, "BOTTOMRIGHT", 0, 0)
         legendBand:Hide()
+        legendLine:Hide()
         legend:Hide()
     end
 end
@@ -976,6 +1148,10 @@ function Tracker:ShowFilterMenu(owner)
                 Tracker:Render()
             end },
             { header = true, text = L["Görünüm"] },
+            { text = L["Ayrıntıları göster (yüzde, teslim NPC'si, ödüller)"], checked = c.showDetails == true, keepOpen = true, onClick = function()
+                c.showDetails = not (c.showDetails == true)
+                Tracker:Render()
+            end },
             { text = L["Kısayol satırını göster"], checked = c.showLegend, keepOpen = true, onClick = function()
                 c.showLegend = not c.showLegend
                 layoutBody()
@@ -1064,6 +1240,21 @@ local function build()
     frame = UI.CreateThemedWindow("QuestScopeTrackerFrame", "QuestScope", c.width, c.height,
         { resizable = true, minWidth = MIN_WIDTH, minHeight = MIN_HEIGHT })
     frame:SetFrameStrata("MEDIUM")
+    -- Klasik görev takipçisi: kalın iletişim kutusu yerine ince altın tooltip çerçevesi
+    frame.qsMetrics = { titleInset = 6, titleHeight = 24, bodyInset = 2, framePad = 8 }
+    frame.qsWindowSpec = function()
+        return {
+            backdrop = {
+                bgFile = "Interface\\Tooltips\\UI-Tooltip-Background",
+                edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border",
+                tile = true, tileSize = 16, edgeSize = 14,
+                insets = { left = 3, right = 3, top = 3, bottom = 3 },
+            },
+            bg = { 0.06, 0.045, 0.03, 0.92 },
+            border = { 0.85, 0.7, 0.35, 1 },
+        }
+    end
+    UI.ApplyTheme(frame)
     frame.OnMoved = savePosition
     frame.OnResized = function()
         saveSize()
@@ -1114,10 +1305,16 @@ local function build()
     content = scroll:GetContent()
 
     legendBand = body:CreateTexture(nil, "BACKGROUND")
-    legendBand:SetColorTexture(0, 0, 0, 0.35)
+    legendBand:SetColorTexture(0.12, 0.08, 0.02, 0.55)
     legendBand:SetPoint("BOTTOMLEFT", body, "BOTTOMLEFT", 0, 0)
     legendBand:SetPoint("BOTTOMRIGHT", body, "BOTTOMRIGHT", 0, 0)
     legendBand:SetHeight(LEGEND_HEIGHT)
+
+    legendLine = body:CreateTexture(nil, "ARTWORK")
+    legendLine:SetColorTexture(1, 0.82, 0.25, 0.35)
+    legendLine:SetHeight(1)
+    legendLine:SetPoint("BOTTOMLEFT", legendBand, "TOPLEFT", 0, 0)
+    legendLine:SetPoint("BOTTOMRIGHT", legendBand, "TOPRIGHT", 0, 0)
 
     legend = UI:CreateFontString(body, L["[LB+RB+UP] Odakla | [X] Ayarlar | [Yön] Gezin"], "muted", "GameFontDisableSmall")
     legend:SetPoint("LEFT", legendBand, "LEFT", 4, 0)

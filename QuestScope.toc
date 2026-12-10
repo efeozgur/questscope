@@ -1,5 +1,7 @@
 ## Interface: 16001
-## Title: QuestScope
+## Title: |cff8b7cf6[OX]|r QuestScope
+## Author: OzgurX
+## X-Brand: OzgurX
 ## Notes: Modüler görev takipçisi, bölgesel seviyeleme planlayıcısı, dinamik harita katmanları ve görev zinciri tuvali.
 ## Version: 0.1.0
 ## OptionalDeps: QuestieDB, Syndicator, ShortestPathForever, QuestonForever
@@ -11,6 +13,7 @@
 
 # Çekirdek altyapı
 Core\Init.lua
+Core\Brand.lua
 Locales\enUS.lua
 Locales\trTR.lua
 Locales\ptBR.lua

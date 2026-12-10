@@ -115,7 +115,7 @@
     </StatusBar>
 
     <!-- Kaydırma çerçevesi (UIPanelScrollFrameTemplate yoksa yedek; özel kaydırma çubuğu) -->
-    <ScrollFrame name="QuestScopeScrollFrameTemplate" virtual="true" enableMouse="true" enableMouseWheel="true">
+    <ScrollFrame name="QuestScopeScrollFrameTemplate" virtual="true" enableMouse="true">
         <Size x="300" y="200"/>
         <Frames>
             <Slider parentKey="ScrollBar" orientation="VERTICAL" valueStep="1" minValue="0" maxValue="0" defaultValue="0">
