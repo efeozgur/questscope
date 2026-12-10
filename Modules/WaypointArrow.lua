@@ -40,6 +40,7 @@ local currentRotation = 0   -- yumuşatılmış göreli açı (saat yönü, rad)
 local lastFacing = 0
 local vectorTimer, retargetTimer = 0, 0
 local arrived = false
+local lastSuperQuest = nil     -- son görülen aktif (süper-izlenen) görev
 
 ---------------------------------------------------------------------------
 -- Hedef seçimi
@@ -341,10 +342,14 @@ end
 
 -- Süper-izlenen göreve veya harita işaretine otomatik geçiş.
 function Arrow:Retarget()
-    if target and target.source == "manual" then return end
     local c = cfg()
 
     local questID = c.follow and C_SuperTrack and C_SuperTrack.GetSuperTrackedQuestID and C_SuperTrack.GetSuperTrackedQuestID()
+    -- Aktif görev değiştiyse (ör. takipçide tıklandı) elle kurulmuş hedef bile aktif göreve devredilir.
+    local superChanged = type(questID) == "number" and questID > 0 and questID ~= lastSuperQuest
+    lastSuperQuest = (type(questID) == "number" and questID > 0) and questID or nil
+    if target and target.source == "manual" and not superChanged then return end
+
     if type(questID) == "number" and questID > 0 then
         if not (target and target.source == "quest" and target.questID == questID) then
             local picked = pickQuestTarget(questID)
@@ -360,7 +365,14 @@ function Arrow:Retarget()
     if C_Map and C_Map.GetUserWaypoint then
         local waypoint = C_Map.GetUserWaypoint()
         if waypoint and waypoint.uiMapID and waypoint.position then
-            local x, y = waypoint.position:GetXY()
+            local pos = waypoint.position
+            local x, y
+            if type(pos.GetXY) == "function" then
+                x, y = pos:GetXY()
+            else
+                x, y = pos.x, pos.y
+            end
+            if not (x and y) then return end
             if not (target and target.source == "waypoint" and target.mapID == waypoint.uiMapID
                 and target.x == x and target.y == y) then
                 self:SetTarget({ mapID = waypoint.uiMapID, x = x, y = y, label = L["Harita işareti"] }, "waypoint")

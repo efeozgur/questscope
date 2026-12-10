@@ -2,6 +2,16 @@ local addonName, QS = ...
 
 -- English (enUS). Keys are the Turkish source strings used in the code; see Locales/trTR.lua for the full key list.
 QS:RegisterLocale("enUS", {
+    ["Modüller"] = "Modules",
+    ["Yardım"] = "Help",
+    ["Ayarlarda ara"] = "Search settings",
+    ["Eşleşen ayar yok."] = "No matching setting.",
+    ["Arama sonuçları"] = "Search results",
+    ["Mesafe birimi"] = "Distance unit",
+    ["Pencere stili, takipçi ölçeği ve RPG modu."] = "Window style, tracker scale and RPG mode.",
+    ["Savaş davranışı ve takipçi seçenekleri."] = "Combat behaviour and tracker options.",
+    ["Harita katmanları, yönlendirme oku, Chronicle ve zindan uyarısı."] = "Map layers, waypoint arrow, Chronicle and dungeon alert.",
+    ["Dil, oyun kolu, sıfırlama ve komutlar."] = "Language, controller, reset and commands.",
     ["Han"] = "Inn",
     ["Tamir"] = "Repairs",
     ["Tüccarlar"] = "Vendors",
@@ -209,6 +219,11 @@ QS:RegisterLocale("enUS", {
     ["Kullanım: /qs locale en|tr (değişiklik için /reload gerekir)"] = "Usage: /qs locale en|tr (requires /reload)",
     ["Kullanım: /qs map world|minimap|areas|starters  veya  /qs map card <görevID>"] = "Usage: /qs map world|minimap|areas|starters  or  /qs map card <questID>",
     ["Kısayol satırını göster"] = "Show the shortcut line",
+    ["Görevi katla"] = "Collapse quest",
+    ["Görevi aç"] = "Expand quest",
+    ["Zincir görevlerinde zaman çizgisi"] = "Timeline for chain quests",
+    ["Zincir · adım %d/%d"] = "Chain · step %d/%d",
+    ["… %d adım daha"] = "… %d more steps",
     ["MapCanvas modülü kapalı. Açmak için /qs enable mapcanvas"] = "The MapCanvas module is off. Enable it with /qs enable mapcanvas",
     ["Meslek becerisi: %s"] = "Profession skill: %s",
     ["Minimalist"] = "Minimalist",

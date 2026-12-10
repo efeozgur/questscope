@@ -446,6 +446,13 @@ local function build()
     titleText:SetPoint("CENTER", header, "CENTER", 0, 0)
     titleText:SetTextColor(1, 0.82, 0)
 
+    -- OzgurX imza rozeti (başlık şeridinin solunda, madalyonun sağında)
+    if QS.Brand then
+        local badge = QS.Brand.Badge(frame)
+        badge:SetPoint("LEFT", header, "LEFT", 72, 0)
+        badge:SetFrameLevel(frame:GetFrameLevel() + 7)
+    end
+
     local ok, close = pcall(CreateFrame, "Button", nil, frame, "UIPanelCloseButton")
     if not (ok and close) then close = CreateFrame("Button", nil, frame, "QuestScopeCloseButtonTemplate") end
     close:SetSize(26, 26)

@@ -101,9 +101,11 @@ QS.DEFAULTS = {
             thisZoneOnly = false,   -- "In This Zone" filtresi
             watchedOnly = true,     -- yalnızca izlenen görevler
             showLegend = true,      -- oyun kolu kısayol satırı
+            chainTimeline = true,   -- zincir görevlerinde zaman çizgisi
             width = 300,
             height = 420,
             collapsed = {},         -- daraltılmış bölge başlıkları
+            collapsedQuests = {},   -- katlanmış tekil görevler (questID -> true)
         },
         mapCanvas = {
             showWorld = true,       -- dünya haritası katmanı

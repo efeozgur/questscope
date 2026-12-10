@@ -868,7 +868,9 @@ end
 function UI.CreateScrollArea(parent)
     local ok, scroll = pcall(CreateFrame, "ScrollFrame", nil, parent, "UIPanelScrollFrameTemplate")
     if not (ok and scroll and scroll.ScrollBar) then
-        return CreateFrame("ScrollFrame", nil, parent, "QuestScopeScrollFrameTemplate")
+        local fallback = CreateFrame("ScrollFrame", nil, parent, "QuestScopeScrollFrameTemplate")
+        fallback:EnableMouseWheel(true)
+        return fallback
     end
 
     attach(scroll, ScrollMethods)

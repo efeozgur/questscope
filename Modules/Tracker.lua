@@ -183,6 +183,83 @@ local function buildObjectives(questID)
     return result
 end
 
+-- Zincir zaman çizgisi verisi: { index, total, steps = { {id,name,state}... } } veya nil.
+-- state: "done" | "current" | "open" | "locked" | "gap". Yalnızca bu görevin çevresi (2 önceki, 3 sonraki) gösterilir.
+local BEFORE_SHOWN, AFTER_SHOWN = 2, 3
+
+local function pickLink(list, seen, DB)
+    local fallback
+    for _, id in ipairs(list) do
+        if not seen[id] then
+            if DB:GetQuestState(id) == "completed" then return id end
+            fallback = fallback or id
+        end
+    end
+    return fallback
+end
+
+local function chainTimeline(questID)
+    local DB = QS.ChainDB
+    if not (DB and DB:IsReady() and DB.GetNodeInfo) then return nil end
+    local node = DB:GetNodeInfo(questID)
+    if not (node and node.chain) then return nil end
+
+    local seen = { [questID] = true }
+    local before, after = {}, {}
+    local cursor = node
+    for _ = 1, 40 do
+        local id = pickLink(cursor.pred, seen, DB)
+        if not id then break end
+        seen[id] = true
+        before[#before + 1] = id -- en yakından uzağa
+        cursor = DB:GetNodeInfo(id)
+        if not cursor then break end
+    end
+    cursor = node
+    for _ = 1, 40 do
+        local id = pickLink(cursor.succ, seen, DB)
+        if not id then break end
+        seen[id] = true
+        after[#after + 1] = id
+        cursor = DB:GetNodeInfo(id)
+        if not cursor then break end
+    end
+
+    local total = #before + 1 + #after
+    if total < 2 then return nil end
+
+    local adapter = QS.QuestieAdapter
+    local function step(id, state)
+        local name = adapter and adapter:IsReady() and adapter:GetQuestName(id) or nil
+        return { id = id, name = name or ("#" .. id), state = state }
+    end
+    local function stateOf(id)
+        local s = DB:GetQuestState(id)
+        if s == "completed" then return "done" end
+        if s == "active" or s == "available" then return "open" end
+        return "locked"
+    end
+
+    local steps = {}
+    local hiddenBefore = max(0, #before - BEFORE_SHOWN)
+    if hiddenBefore > 0 then steps[#steps + 1] = { state = "gap", count = hiddenBefore } end
+    for i = min(#before, BEFORE_SHOWN), 1, -1 do steps[#steps + 1] = step(before[i], stateOf(before[i])) end
+    steps[#steps + 1] = step(questID, "current")
+    for i = 1, min(#after, AFTER_SHOWN) do steps[#steps + 1] = step(after[i], stateOf(after[i])) end
+    local hiddenAfter = max(0, #after - AFTER_SHOWN)
+    if hiddenAfter > 0 then steps[#steps + 1] = { state = "gap", count = hiddenAfter } end
+
+    return { index = #before + 1, total = total, steps = steps }
+end
+
+local function safeTimeline(questID)
+    local c = cfg()
+    if c and c.chainTimeline == false then return nil end
+    local ok, result = pcall(chainTimeline, questID)
+    if ok and type(result) == "table" then return result end
+    return nil
+end
+
 local function buildModel()
     local QL = C_QuestLog
     if not (QL and QL.GetNumQuestLogEntries and QL.GetInfo) then return nil end
@@ -250,6 +327,7 @@ local function buildModel()
                     ready = ready and true or false,
                     super = (questID == superTracked),
                     objectives = buildObjectives(questID),
+                    chain = safeTimeline(questID),
                     itemLink = itemLink, itemTex = itemTex, itemShowDone = itemShowDone and true or false,
                 }
             end
@@ -419,6 +497,9 @@ local function focusQuest(questID)
     if C_SuperTrack and C_SuperTrack.SetSuperTrackedQuestID then
         C_SuperTrack.SetSuperTrackedQuestID(questID)
     end
+    -- Yön oku da hemen aktif göreve dönsün (olay gecikmesini beklemeden)
+    local arrow = QS:GetModule("WaypointArrow")
+    if arrow and arrow.enabled and arrow.TrackQuest then arrow:TrackQuest(questID, "quest") end
 end
 
 -- Haritayı görevin bölgesinde açar ve görevi odaklar.
@@ -463,15 +544,31 @@ end
 -- Satır havuzları
 ---------------------------------------------------------------------------
 local frame, scroll, content, searchBox, legend, legendBand, lockButton, filterButton, gearButton
-local pools = { header = {}, title = {}, objective = {}, note = {} }
-local used = { header = 0, title = 0, objective = 0, note = 0 }
+local pools = { header = {}, title = {}, objective = {}, note = {}, step = {} }
+local used = { header = 0, title = 0, objective = 0, note = 0, step = 0 }
 local FONTS = {
+    step = { "GameFontHighlightSmall", "body" },
     header = { "GameFontNormal", "title" },
     title = { "GameFontHighlight", "body" },
     objective = { "GameFontHighlightSmall", "body" },
     note = { "GameFontNormalSmall", "muted" },
 }
 local lastProgress = {} -- "questID:index" -> son çubuk değeri (animasyon için)
+
+-- Aktif görevin açık zemini üzerinde yazılar koyulaştırılır (ters renk).
+local activeBlock = false
+local function tint(fontString, r, g, b)
+    if activeBlock then r, g, b = r * 0.36, g * 0.32, b * 0.28 end
+    fontString:SetTextColor(r, g, b)
+end
+
+-- Tek bir görevi katlar/açar (kalıcı)
+local function toggleQuestFold(questID)
+    local c = cfg()
+    c.collapsedQuests = c.collapsedQuests or {}
+    c.collapsedQuests[questID] = (not c.collapsedQuests[questID]) or nil
+    Tracker:Render()
+end
 
 local function toggleCollapsed(zone)
     local c = cfg()
@@ -612,8 +709,70 @@ local function acquire(kind)
             line.Strip:SetTexture("Interface\\QuestFrame\\UI-QuestTitleHighlight")
             line.Strip:SetBlendMode("ADD")
             line.Strip:SetVertexColor(1, 0.82, 0.25, 0.4)
+        elseif kind == "step" then
+            line.Rail = line:CreateTexture(nil, "BACKGROUND", nil, 2)
+            line.Rail:SetColorTexture(1, 1, 1, 1)
+            line.Dot = line:CreateTexture(nil, "ARTWORK")
         elseif kind == "title" then
+            -- Aktif (odaklanılan) görev: ince çerçeveli kart + sol kenarda nabız gibi atan şerit
+            line.Glow = line:CreateTexture(nil, "BACKGROUND", nil, -1)
+            line.Glow:SetColorTexture(0.55, 0.49, 0.96, 0.07)
+            if line.Glow.SetGradient and CreateColor then
+                pcall(line.Glow.SetGradient, line.Glow, "HORIZONTAL", CreateColor(0.55, 0.49, 0.96, 0.16), CreateColor(0.55, 0.49, 0.96, 0))
+            end
+            line.EdgeT = line:CreateTexture(nil, "BACKGROUND", nil, 1)
+            line.EdgeB = line:CreateTexture(nil, "BACKGROUND", nil, 1)
+            line.EdgeR = line:CreateTexture(nil, "BACKGROUND", nil, 1)
+            for _, edge in ipairs({ line.EdgeT, line.EdgeB, line.EdgeR }) do
+                edge:SetColorTexture(0.55, 0.49, 0.96, 0.55)
+            end
+            line.EdgeT:SetHeight(1)
+            line.EdgeB:SetHeight(1)
+            line.EdgeR:SetWidth(1)
+            line.Accent = line:CreateTexture(nil, "BACKGROUND", nil, 2)
+            line.Accent:SetColorTexture(0.55, 0.49, 0.96, 0.85)
+            line.Accent:SetWidth(2)
+            local ok, group = pcall(line.Accent.CreateAnimationGroup, line.Accent)
+            if ok and group then
+                group:SetLooping("BOUNCE")
+                local pulse = group:CreateAnimation("Alpha")
+                pulse:SetFromAlpha(1)
+                pulse:SetToAlpha(0.25)
+                pulse:SetDuration(0.9)
+                pulse:SetSmoothing("IN_OUT")
+                line.AccentAnim = group
+            end
+            line.Sep = line:CreateTexture(nil, "BACKGROUND")
+            -- Özel ayraç: ortada küçük elmas, iki yana doğru sönen altın çizgi
+            line.SepR = line:CreateTexture(nil, "BACKGROUND")
+            line.SepD = line:CreateTexture(nil, "BACKGROUND")
+            local function fade(texture, leftToRight)
+                texture:SetHeight(1)
+                texture:SetColorTexture(1, 0.82, 0.3, 0.5)
+                if texture.SetGradient and CreateColor then
+                    local clear, gold = CreateColor(1, 0.82, 0.3, 0), CreateColor(1, 0.82, 0.3, 0.55)
+                    pcall(texture.SetGradient, texture, "HORIZONTAL", leftToRight and clear or gold, leftToRight and gold or clear)
+                end
+            end
+            fade(line.Sep, true)
+            fade(line.SepR, false)
+            line.SepD:SetSize(5, 5)
+            line.SepD:SetColorTexture(1, 0.82, 0.3, 0.8)
+            if line.SepD.SetRotation then line.SepD:SetRotation(math.rad(45)) end
             line.Pin = createPinButton(line)
+            line.Fold = CreateFrame("Button", nil, line)
+            line.Fold:SetSize(14, 14)
+            line.Fold:SetHighlightTexture("Interface\\Buttons\\UI-PlusButton-Hilight", "ADD")
+            line.Fold:SetScript("OnClick", function(self)
+                local quest = self:GetParent().qsQuest
+                if quest then toggleQuestFold(quest.id) end
+            end)
+            line.Fold:SetScript("OnEnter", function(self)
+                GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+                GameTooltip:SetText(self.qsFolded and L["Görevi aç"] or L["Görevi katla"])
+                GameTooltip:Show()
+            end)
+            line.Fold:SetScript("OnLeave", function() GameTooltip:Hide() end)
             line.Check = line:CreateTexture(nil, "OVERLAY")
             line.Check:SetSize(14, 14)
             line.Check:SetTexture("Interface\\RaidFrame\\ReadyCheck-Ready")
@@ -629,6 +788,9 @@ local function acquire(kind)
     line.Bg:Hide()
     if line.Bar then line.Bar:Hide() end
     if line.Check then line.Check:Hide() end
+    if line.Sep then line.Sep:Hide(); line.SepR:Hide(); line.SepD:Hide(); line.Glow:Hide(); line.Accent:Hide(); line.EdgeT:Hide(); line.EdgeB:Hide(); line.EdgeR:Hide()
+        if line.AccentAnim then line.AccentAnim:Stop() end
+    end
     if line.Strip then line.Strip:SetShown(not UI:GetStyle().minimalist) end
     line:Show()
     return line
@@ -671,7 +833,7 @@ local function progressColor(fraction)
 end
 
 -- Başlık satırı: seviye/etiket + renkli başlık, harita/odak ikonu, eşya ikonu, onay işareti
-local function renderTitle(quest, y, indent, textWidth, rpg)
+local function renderTitle(quest, y, indent, textWidth, rpg, folded)
     local line = acquire("title")
     line.qsQuest = quest
     local tagText = ""
@@ -680,9 +842,19 @@ local function renderTitle(quest, y, indent, textWidth, rpg)
     elseif quest.tag ~= "" then
         tagText = format("[%s] ", quest.tag)
     end
-    line.Text:SetText(tagText .. quest.title)
-    line.Text:SetTextColor(difficultyColor(quest.difficulty))
-    line.Bg:SetShown(quest.super)
+    local marker = quest.super and "|TInterface\\ChatFrame\\ChatFrameExpandArrow:12:12:0:0|t " or ""
+    local suffix = ""
+    if folded then
+        suffix = quest.ready and (" |cff40ff40" .. L["hazır"] .. "|r") or format(" |cffa0a0a0(%d%%)|r", overallPercent(quest))
+    end
+    line.Fold.qsFolded = folded and true or false
+    line.Fold:SetNormalTexture(folded and "Interface\\Buttons\\UI-PlusButton-Up" or "Interface\\Buttons\\UI-MinusButton-Up")
+    line.Fold:SetPushedTexture(folded and "Interface\\Buttons\\UI-PlusButton-Down" or "Interface\\Buttons\\UI-MinusButton-Down")
+    line.Fold:ClearAllPoints()
+    line.Fold:SetPoint("TOPLEFT", line, "TOPLEFT", indent - 3, -1)
+    line.Text:SetText(marker .. tagText .. quest.title .. suffix)
+    tint(line.Text, difficultyColor(quest.difficulty))
+    line.Bg:Hide()
 
     -- Sağdaki simgeler (sağdan sola): odak ikonu, eşya, onay
     local right = 2
@@ -720,7 +892,7 @@ local function renderTitle(quest, y, indent, textWidth, rpg)
         right = right + 16
     end
 
-    return place(line, y, indent, textWidth, 0, right)
+    return place(line, y, indent + 14, textWidth, 0, right)
 end
 
 local function renderObjective(quest, index, objective, y, indent, textWidth)
@@ -728,9 +900,9 @@ local function renderObjective(quest, index, objective, y, indent, textWidth)
     row.qsQuest = quest
     row.Text:SetText(objective.text)
     if objective.finished then
-        row.Text:SetTextColor(0.55, 0.8, 0.55)
+        tint(row.Text, 0.55, 0.8, 0.55)
     else
-        row.Text:SetTextColor(0.9, 0.9, 0.9)
+        tint(row.Text, 0.9, 0.9, 0.9)
     end
 
     local hasBar = objective.progress ~= nil and not objective.finished
@@ -758,6 +930,74 @@ local function renderObjective(quest, index, objective, y, indent, textWidth)
         height = place(row, y, indent, textWidth)
     end
     return height
+end
+
+-- Zincir zaman çizgisi: dikey ray + durum noktaları; bulunulan adım ok ikonuyla vurgulanır.
+local DOT_TEXTURES = {
+    done = "Interface\\COMMON\\Indicator-Green",
+    open = "Interface\\COMMON\\Indicator-Yellow",
+    locked = "Interface\\COMMON\\Indicator-Gray",
+    gap = "Interface\\COMMON\\Indicator-Gray",
+    current = "Interface\\ChatFrame\\ChatFrameExpandArrow",
+}
+local STEP_COLORS = {
+    done = { 0.45, 0.72, 0.45 }, current = { 1, 0.82, 0 }, open = { 0.88, 0.88, 0.88 },
+    locked = { 0.5, 0.5, 0.5 }, gap = { 0.45, 0.45, 0.45 },
+}
+
+local function renderStep(quest, entry, first, last, y, indent, textWidth)
+    local line = acquire("step")
+    local color = STEP_COLORS[entry.state]
+    local current = entry.state == "current"
+    if current then line.qsQuest = quest end
+
+    if entry.state == "gap" then
+        line.Text:SetText(format(L["… %d adım daha"], entry.count))
+    else
+        line.Text:SetText(entry.name)
+    end
+    tint(line.Text, color[1], color[2], color[3])
+
+    local railX = indent + 6
+    local height = place(line, y, indent + 18, textWidth)
+
+    local size = current and 16 or 9
+    line.Dot:ClearAllPoints()
+    line.Dot:SetSize(size, size)
+    line.Dot:SetPoint("CENTER", line, "TOPLEFT", railX, -9)
+    line.Dot:SetTexture(DOT_TEXTURES[entry.state])
+    if current then
+        line.Dot:SetVertexColor(1, 0.82, 0)
+    else
+        line.Dot:SetVertexColor(1, 1, 1)
+    end
+    line.Dot:SetAlpha(entry.state == "gap" and 0.5 or 1)
+
+    line.Rail:ClearAllPoints()
+    line.Rail:SetWidth(2)
+    line.Rail:SetPoint("TOPLEFT", line, "TOPLEFT", railX - 1, first and -9 or 0)
+    line.Rail:SetPoint("BOTTOMLEFT", line, "BOTTOMLEFT", railX - 1, last and (height - 9) or 0)
+    if entry.state == "done" then
+        line.Rail:SetVertexColor(0.3, 0.6, 0.3, 0.9)
+    else
+        line.Rail:SetVertexColor(0.45, 0.45, 0.5, 0.7)
+    end
+    return height
+end
+
+local function renderTimeline(quest, y, indent, textWidth)
+    local chain = quest.chain
+    if not chain then return 0 end
+    local start = y
+    local head = acquire("note")
+    head.qsQuest = quest
+    head.Text:SetText(format(L["Zincir · adım %d/%d"], chain.index, chain.total))
+    tint(head.Text, 0.62, 0.55, 0.96)
+    y = y + place(head, y, indent, textWidth)
+    for index, entry in ipairs(chain.steps) do
+        y = y + renderStep(quest, entry, index == 1, index == #chain.steps, y, indent, textWidth)
+    end
+    return y - start
 end
 
 ---------------------------------------------------------------------------
@@ -837,36 +1077,69 @@ function Tracker:Render()
         end
 
         if not collapsed then
-            for _, quest in ipairs(group.quests) do
+            for questIndex, quest in ipairs(group.quests) do
                 local indent = group.name and 10 or 2
-                y = y + renderTitle(quest, y, indent, textWidth, rpg)
-
-                if quest.ready then
-                    -- Tamamlandı: teslim NPC'si / bölgesi
-                    local note = acquire("note")
-                    note.qsQuest = quest
-                    local turnIn = turnInInfo(quest.id)
-                    local text = L["Teslim edin"]
-                    if turnIn then
-                        text = L["Teslim:"] .. " " .. (turnIn.name or "?") .. (turnIn.zone and (" (" .. turnIn.zone .. ")") or "")
-                    end
-                    note.Text:SetText(text)
-                    note.Text:SetTextColor(0.25, 1, 0.25)
-                    y = y + place(note, y, indent + 10, textWidth)
-                else
-                    for index, objective in ipairs(quest.objectives) do
-                        y = y + renderObjective(quest, index, objective, y, indent + 10, textWidth)
-                    end
+                if questIndex > 1 then y = y + 9 end -- görevler arası boşluk + ayraç
+                local titleY = y
+                activeBlock = false -- koyu panelde yazılar normal renkte kalır
+                local folded = c.collapsedQuests and c.collapsedQuests[quest.id] and true or false
+                y = y + renderTitle(quest, y, indent, textWidth, rpg, folded)
+                local title = pools.title[used.title]
+                if questIndex > 1 then
+                    local sepY = -(titleY - 5)
+                    title.Sep:ClearAllPoints()
+                    title.Sep:SetPoint("TOPLEFT", content, "TOPLEFT", 6, sepY)
+                    title.Sep:SetPoint("TOPRIGHT", content, "TOP", -7, sepY)
+                    title.SepR:ClearAllPoints()
+                    title.SepR:SetPoint("TOPLEFT", content, "TOP", 7, sepY)
+                    title.SepR:SetPoint("TOPRIGHT", content, "TOPRIGHT", -6, sepY)
+                    title.SepD:ClearAllPoints()
+                    title.SepD:SetPoint("CENTER", content, "TOP", 0, sepY - 0.5)
+                    title.Sep:Show(); title.SepR:Show(); title.SepD:Show()
                 end
 
-                local party = partyLine(quest, rpg)
-                if party then
-                    local note = acquire("note")
-                    note.qsQuest = quest
-                    note.Text:SetText(party)
-                    note.Text:SetTextColor(0.55, 0.75, 1)
-                    y = y + place(note, y, indent + 10, textWidth)
+                if not folded then
+                    if quest.ready then
+                        -- Tamamlandı: teslim NPC'si / bölgesi
+                        local note = acquire("note")
+                        note.qsQuest = quest
+                        local turnIn = turnInInfo(quest.id)
+                        local text = L["Teslim edin"]
+                        if turnIn then
+                            text = L["Teslim:"] .. " " .. (turnIn.name or "?") .. (turnIn.zone and (" (" .. turnIn.zone .. ")") or "")
+                        end
+                        note.Text:SetText(text)
+                        tint(note.Text, 0.25, 1, 0.25)
+                        y = y + place(note, y, indent + 10, textWidth)
+                    else
+                        for index, objective in ipairs(quest.objectives) do
+                            y = y + renderObjective(quest, index, objective, y, indent + 10, textWidth)
+                        end
+                    end
+
+                    local party = partyLine(quest, rpg)
+                    if party then
+                        local note = acquire("note")
+                        note.qsQuest = quest
+                        note.Text:SetText(party)
+                        tint(note.Text, 0.55, 0.75, 1)
+                        y = y + place(note, y, indent + 10, textWidth)
+                    end
+                    y = y + renderTimeline(quest, y, indent + 10, textWidth)
                 end
+                if quest.super then
+                    -- Sakin vurgu: ince, sabit sol şerit + çok hafif sönen zemin
+                    local top, bottom = -(titleY - 1), -(y + 1)
+                    title.Glow:ClearAllPoints()
+                    title.Glow:SetPoint("TOPLEFT", content, "TOPLEFT", 0, top)
+                    title.Glow:SetPoint("BOTTOMRIGHT", content, "TOPRIGHT", 0, bottom)
+                    title.Glow:Show()
+                    title.Accent:ClearAllPoints()
+                    title.Accent:SetPoint("TOPLEFT", content, "TOPLEFT", 0, top)
+                    title.Accent:SetPoint("BOTTOMLEFT", content, "TOPLEFT", 0, bottom)
+                    title.Accent:Show()
+                end
+                activeBlock = false
                 y = y + 3
             end
             y = y + 4
@@ -1211,6 +1484,8 @@ function Tracker:OnEnable()
     Events:Subscribe("PLAYER_REGEN_ENABLED", self, "OnCombatEnd")
     Events:Subscribe("GROUP_ROSTER_UPDATE", self, "OnGroupChanged")
     Events:Subscribe("CHAT_MSG_ADDON", self, "OnAddonMessage")
+    Events:Subscribe("QS_CHAINDB_UPDATED", self, "OnQuestEvent")
+    Events:Subscribe("QS_CHAINDB_INDEXED", self, "OnQuestEvent")
     Events:Subscribe("QS_STYLE_CHANGED", self, "OnVisualChanged")
     Events:Subscribe("QS_SETTING_CHANGED", self, "OnVisualChanged")
 

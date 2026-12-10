@@ -3,6 +3,8 @@ local addonName, QS = ...
 -- Türkçe (trTR). Anahtarlar kodda kullanılan Türkçe kaynak metinlerdir; bu dosya tam anahtar listesidir.
 -- Yeni bir dil eklemek için bu dosyayı kopyalayıp sağ taraftaki değerleri çevirin (Locales/enUS.lua örnektir).
 QS:RegisterLocale("trTR", {
+    ["by %s"] = "%s yapımı",
+    ["Made by OzgurX. Look for the [OX] mark in your AddOns list."] = "OzgurX yapımı. Eklenti listesinde [OX] işaretini arayın.",
     ["Han"] = "Han",
     ["Tamir"] = "Tamir",
     ["Tüccarlar"] = "Tüccarlar",
