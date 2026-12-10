@@ -381,27 +381,36 @@ QS.Events:Subscribe("QS_DB_READY", UI, "OnDBReady")
 ---------------------------------------------------------------------------
 -- Rol uygulayıcıları
 ---------------------------------------------------------------------------
+-- Pencere başına (yalnızca blizzard temasında) çerçeve ve ölçü geçersiz kılma:
+-- frame.qsWindowSpec(theme) -> { backdrop, bg, border }; frame.qsMetrics = { titleInset, titleHeight, bodyInset, framePad }
 ROLE_APPLY.panel = function(frame, theme)
+    local custom = not theme.minimalist
+    local metrics = custom and frame.qsMetrics or nil
+    local function metric(key)
+        return metrics and metrics[key] or theme[key]
+    end
+
     if theme.minimalist then
         applyBackdrop(frame, {})
         setHover(frame, true)
     else
-        applyBackdrop(frame, theme.window)
+        local spec = frame.qsWindowSpec and frame.qsWindowSpec(theme) or theme.window
+        applyBackdrop(frame, spec)
         setHover(frame, false)
     end
 
     local bar = frame.TitleBar
     if bar then
         bar:ClearAllPoints()
-        bar:SetPoint("TOPLEFT", frame, "TOPLEFT", theme.titleInset, -theme.titleInset)
-        bar:SetPoint("TOPRIGHT", frame, "TOPRIGHT", -theme.titleInset, -theme.titleInset)
-        bar:SetHeight(theme.titleHeight)
+        bar:SetPoint("TOPLEFT", frame, "TOPLEFT", metric("titleInset"), -metric("titleInset"))
+        bar:SetPoint("TOPRIGHT", frame, "TOPRIGHT", -metric("titleInset"), -metric("titleInset"))
+        bar:SetHeight(metric("titleHeight"))
     end
     local body = frame.Body
     if body and bar then
         body:ClearAllPoints()
-        body:SetPoint("TOPLEFT", bar, "BOTTOMLEFT", theme.bodyInset, -6)
-        body:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", -(theme.framePad + 2), theme.framePad)
+        body:SetPoint("TOPLEFT", bar, "BOTTOMLEFT", metric("bodyInset"), -6)
+        body:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", -(metric("framePad") + 2), metric("framePad"))
     end
     if frame.ResizeGrip then frame.ResizeGrip:SetAlpha(theme.minimalist and 0.5 or 1) end
 end
@@ -830,6 +839,7 @@ end
 
 local function scrollSetup(scroll)
     attach(scroll, ScrollMethods)
+    scroll:EnableMouseWheel(true)
     scroll.ScrollBar:SetMinMaxValues(0, 0)
     scroll.ScrollBar:SetValue(0)
     scroll.ScrollBar:Hide()
@@ -1305,7 +1315,7 @@ function UI.CreateSlider(parent, label, minValue, maxValue, step, value, onChang
     slider:SetMinMaxValues(minValue, maxValue)
     slider:SetValueStep(step)
     if slider.SetObeyStepOnDrag then slider:SetObeyStepOnDrag(true) end
-    slider:SetThumbTexture("Interface\Buttons\UI-SliderBar-Button-Horizontal")
+    slider:SetThumbTexture("Interface\\Buttons\\UI-SliderBar-Button-Horizontal")
     local thumb = slider:GetThumbTexture()
     if thumb then thumb:SetSize(16, 24) end
 
